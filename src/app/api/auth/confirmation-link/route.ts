@@ -170,6 +170,18 @@ export async function POST(req: NextRequest) {
       return response({ error: "The account could not be created. Try again." }, 502);
     }
     createdId = created.data.user?.id ?? null;
+    // The name also goes into public.profiles, which is what the dashboard, the profile screen and
+    // future emails read — reading `user_metadata` server-side needs a privileged admin call, and
+    // that is the cost the table exists to remove (table applied 28 November 2026). A failed row
+    // must never fail the signup: the account exists and the metadata copy is the backfill source.
+    if (createdId !== null && (firstName.length > 0 || lastName.length > 0)) {
+      const profile = await admin
+        .from("profiles")
+        .upsert({ user_id: createdId, first_name: firstName, last_name: lastName }, { onConflict: "user_id" });
+      if (profile.error) {
+        console.error(`[auth] profile row not written for ${createdId}: ${profile.error.message}`);
+      }
+    }
   }
 
   const link = await admin.auth.admin.generateLink({ type: "signup", email, password });

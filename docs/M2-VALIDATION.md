@@ -150,6 +150,14 @@ build are the current evidence.
 - This closes the visible difference between the team signup (`scamshield-liart-five`) and the
   private signup (`scamshield-m2-private`).
 
+**Profile row — 29 November 2026.** The name is also written to `public.profiles` (applied 28 November 2026), which
+is what the dashboard, the profile screen and future emails read; reading `user_metadata` server-side needs a
+privileged admin call. The route upserts `{ user_id, first_name, last_name }` right after `createUser` with the
+service role, and the client-side `signUp` fallback upserts its own row under the table's `profiles_own_insert`
+policy (`user_id = auth.uid()`). **A failed row never fails the signup** — it is logged, the confirmation mail still
+goes out, and the `user_metadata` copy remains the backfill source. `scripts/test-recovery.cjs` asserts the row, the
+cleaned values, the nameless case (no row) and the swallowed failure.
+
 ## Confirmation link for signup, emailed code for password reset — 21 November 2026
 
 Scope: registration verification uses Supabase's emailed confirmation link (`signUp` with `emailRedirectTo`, plus a resend action for unconfirmed accounts). Password reset uses an emailed code that M2 issues itself: `POST /api/auth/recovery-code` calls the service-role admin API (`generateLink({ type: "recovery" })` → `email_otp`) and delivers it through Resend, then the browser exchanges it with `verifyOtp({ type: "recovery" })` and `/reset-password` sets the new password. This removes the reset flow's dependency on the Supabase project's SMTP settings. The code length is a Supabase project setting, not a constant — **this project issues 8 digits**, so nothing in the app may pin 6. No schema, entitlement or billing behaviour changed.
