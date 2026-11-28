@@ -46,6 +46,19 @@ const limiter = createBudgetedLimiter({ windowMs: 10 * 60_000, addressMax: 5, ca
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * Names are display values, not identity. Strip control characters (which could become header or
+ * markup injection in a future email/PDF) and zero-width characters, collapse whitespace, trim.
+ */
+function cleanName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -72,8 +85,8 @@ export async function POST(req: NextRequest) {
   const email = typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
   const resendOnly = record.resend === true;
   const password = typeof record.password === "string" ? record.password : "";
-  const firstName = typeof record.firstName === "string" ? record.firstName.trim() : "";
-  const lastName = typeof record.lastName === "string" ? record.lastName.trim() : "";
+  const firstName = cleanName(record.firstName);
+  const lastName = cleanName(record.lastName);
   if (firstName.length > 100 || lastName.length > 100) {
     return response({ error: "Names must be 100 characters or fewer." }, 400);
   }
@@ -137,11 +150,17 @@ export async function POST(req: NextRequest) {
 
   let createdId: string | null = null;
   if (!resendOnly) {
+    // `user_metadata` is writable by the account holder (`auth.updateUser({ data })`), so the name is
+    // a display value, not verified identity. Only the keys actually supplied are stored.
+    const userMetadata = {
+      ...(firstName ? { first_name: firstName } : {}),
+      ...(lastName ? { last_name: lastName } : {}),
+    };
     const created = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: false,
-      ...(firstName || lastName ? { user_metadata: { first_name: firstName, last_name: lastName } } : {}),
+      ...(Object.keys(userMetadata).length > 0 ? { user_metadata: userMetadata } : {}),
     });
     if (created.error) {
       const message = created.error.message ?? "";

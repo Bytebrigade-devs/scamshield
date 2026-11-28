@@ -20,6 +20,8 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [firstNameError, setFirstNameError] = useState<string | null>(null);
+  const [lastNameError, setLastNameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,10 +77,15 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFirstNameError(null);
+    setLastNameError(null);
     setPasswordError(null);
     setInfo(null);
-    if (mode === "signup" && (!firstName.trim() || !lastName.trim())) {
-      setError("Enter your first and last name.");
+    const missingFirst = mode === "signup" && !firstName.trim();
+    const missingLast = mode === "signup" && !lastName.trim();
+    if (missingFirst || missingLast) {
+      setFirstNameError(missingFirst ? "Enter your first name." : null);
+      setLastNameError(missingLast ? "Enter your last name." : null);
       return;
     }
     if (mode === "signup" && password.length < 8) {
@@ -170,10 +177,12 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           {isSignup && <>
             <Field
               label="First name" name="firstName" required autoComplete="given-name" maxLength={100}
+              error={firstNameError}
               value={firstName} onChange={(e) => setFirstName(e.target.value)}
             />
             <Field
               label="Last name" name="lastName" required autoComplete="family-name" maxLength={100}
+              error={lastNameError}
               value={lastName} onChange={(e) => setLastName(e.target.value)}
             />
           </>}

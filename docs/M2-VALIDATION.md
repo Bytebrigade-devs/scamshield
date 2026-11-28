@@ -129,14 +129,24 @@ Review: **CHANGES REQUESTED**, 2 blocking + 4 should-fix. Fixed in this round un
 
 ## Signup name fields — 28 November 2026
 
-The team signup now matches the private M2 app: first name and last name are required, trimmed and
-stored on the account. `POST /api/auth/confirmation-link` accepts optional `firstName` / `lastName`,
-rejects either over 100 characters with 400, and passes `user_metadata: { first_name, last_name }`
-to the service-role `createUser`. The client-side `signUp` fallback carries the same values in
-`options.data`. Existing clients that omit the names still work.
+The team signup now matches the private M2 app: first name and last name are required, stored on the
+account, and reported at field level (the empty field carries the error). `POST
+/api/auth/confirmation-link` accepts optional `firstName` / `lastName`, strips control characters
+(which could become header/markup injection in a future email or PDF) and zero-width characters,
+collapses whitespace, rejects either name over 100 characters with 400, and stores **only the keys
+actually supplied** in `user_metadata` as `first_name` / `last_name`. The client-side `signUp`
+fallback carries the same values in `options.data`. Existing clients that omit the names still
+work.
 
-- `pnpm test:recovery`: **40 passed** (39 + a case asserting trimmed metadata and the 100-character
-  refusal); `pnpm typecheck` and the production build pass. Branch `feat/m2-signup-names`.
+`user_metadata` is writable by the account holder (`auth.updateUser({ data })`), so the name is a
+display value, **not verified identity**. Nothing in `src` reads it yet; it is stored for parity, and
+when M1 adds `/privacy` it must list the name as collected personal data. Browser coverage of the
+two fields is not in the Playwright suite (the auth screens are not there); the route test and the
+build are the current evidence.
+
+- `pnpm test:recovery`: **40 passed** (the existing signup-name case now also covers control/zero-width
+  cleaning and partial-key storage); `pnpm typecheck` and the production build pass. Branch
+  `feat/m2-signup-names`.
 - This closes the visible difference between the team signup (`scamshield-liart-five`) and the
   private signup (`scamshield-m2-private`).
 

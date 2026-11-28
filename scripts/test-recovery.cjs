@@ -426,6 +426,27 @@ test('signup route: stores the first and last name and refuses names over 100 ch
     'the names are trimmed and stored on the account',
   );
 
+  const cleaned = signupHarness();
+  await cleaned.request({
+    email: 'cleaned@example.test',
+    password: 'longenough1',
+    firstName: 'Ada\r\nBcc: someone@example.com',
+    lastName: 'Love\u200Blace',
+  });
+  assert.deepEqual(
+    plain(cleaned.createdParams[0].user_metadata),
+    { first_name: 'Ada Bcc: someone@example.com', last_name: 'Lovelace' },
+    'control characters become spaces and zero-width characters are removed',
+  );
+
+  const partial = signupHarness();
+  await partial.request({ email: 'partial@example.test', password: 'longenough1', firstName: 'Ada' });
+  assert.deepEqual(
+    plain(partial.createdParams[0].user_metadata),
+    { first_name: 'Ada' },
+    'only the keys actually supplied are stored',
+  );
+
   const tooLong = signupHarness();
   const bad = await tooLong.request({
     email: 'named2@example.test',
