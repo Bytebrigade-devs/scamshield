@@ -88,7 +88,9 @@ test("the shared app navigation reaches the checker at /checker", async ({ page 
   const appNav = page.getByRole("navigation", { name: "Application navigation" });
   await appNav.getByRole("link", { name: "Scam checker" }).click();
   await expect(page).toHaveURL(/\/checker$/);
-  await expect(view(page).getByRole("heading", { name: "Check a suspicious message", exact: true })).toBeVisible();
+  // No session stub here, so the checker resolves the server's 401 and shows the sign-in gate. That
+  // is deterministic since 28 Nov 2026; asserting the input heading instead raced the probe.
+  await expect(view(page).getByRole("heading", { name: "Sign in to check a message", exact: true })).toBeVisible();
 });
 
 test("the character counter tracks the message and blocks an over-long one", async ({ page }) => {
@@ -204,6 +206,40 @@ test("the history API exists and fails closed without a session", async ({ reque
   expect(response.status()).toBe(401);
   const body = await response.json();
   expect(JSON.stringify(body)).not.toContain("entries");
+});
+
+test("a blocked access offers the trial, and a plain input error does not", async ({ page }) => {
+  // Checks require a plan (28 Nov 2026). A signed-in caller with no valid plan must be told what to
+  // do next instead of being left at a wall — and a mere typing error must NOT show that action.
+  await stubSession(page);
+  let blocked = true;
+  await page.route("**/api/check", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        outcome: blocked
+          ? { kind: "rejected", reason: "access-blocked", message: "A currently valid plan or trial is required to run a check." }
+          : { kind: "rejected", reason: "invalid-input", message: "Paste a message before checking." },
+      }),
+    }),
+  );
+
+  await page.goto("/checker");
+  await view(page).getByLabel("Message to check", { exact: true }).fill(SCAM_MESSAGE);
+  await submitButton(page).click();
+
+  const alert = view(page).getByRole("alert");
+  await expect(alert).toContainText("A currently valid plan or trial is required to run a check.");
+  const trial = alert.getByRole("link", { name: "Start your 7-day trial or choose a plan" });
+  await expect(trial).toHaveAttribute("href", "/pricing");
+
+  // Negative control: an input error is about the typing, not the plan.
+  blocked = false;
+  await view(page).getByLabel("Message to check", { exact: true }).fill(SCAM_MESSAGE);
+  await submitButton(page).click();
+  await expect(view(page).getByRole("alert")).toContainText("Paste a message before checking.");
+  await expect(view(page).getByRole("link", { name: "Start your 7-day trial or choose a plan" })).toHaveCount(0);
 });
 
 test("the checker has no horizontal overflow on a phone", async ({ page }) => {
