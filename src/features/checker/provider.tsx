@@ -38,6 +38,12 @@ export interface InputOptions {
   fieldError?: string | null;
   senderError?: string | null;
   formError?: string | null;
+  /**
+   * A next step offered beside a form alert. `"pricing"` appears only for `access-blocked`: a
+   * signed-in caller with no valid plan is told what to do instead of being left at a wall
+   * (28 Nov 2026 — checks now require an account, so this is the first thing a new user hits).
+   */
+  formAction?: "pricing" | null;
 }
 
 interface CheckerContextValue {
@@ -52,6 +58,8 @@ interface CheckerContextValue {
   fieldError: string | null;
   senderError: string | null;
   formError: string | null;
+  /** Next-step action rendered beside the form alert; `null` means the alert stands alone. */
+  formAction: "pricing" | null;
   /** Focus request; `nonce` makes two identical requests distinguishable. */
   focus: { target: FocusTarget; nonce: number } | null;
   printSummary: string;
@@ -103,6 +111,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [senderError, setSenderError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formAction, setFormAction] = useState<"pricing" | null>(null);
   const [focus, setFocus] = useState<{ target: FocusTarget; nonce: number } | null>(null);
   const [printSummary, setPrintSummary] = useState("");
   const focusNonce = useRef(0);
@@ -175,6 +184,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       setFieldError(options.fieldError ?? null);
       setSenderError(options.senderError ?? null);
       setFormError(options.formError ?? null);
+      setFormAction(options.formError ? (options.formAction ?? null) : null);
       if (options.focus) requestFocus(options.focus);
     },
     [requestFocus],
@@ -244,10 +254,13 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       if (payload.outcome.kind === "rejected") {
         setBusy(false);
         const invalid = payload.outcome.reason === "invalid-input";
+        // A blocked access is not the user's typing mistake: name the next step. The checker needs a
+        // plan or trial, and the control that starts one lives on /pricing.
+        const blocked = payload.outcome.reason === "access-blocked";
         showInput(
           invalid
             ? { focus: "textarea", fieldError: payload.outcome.message }
-            : { focus: "alert", formError: payload.outcome.message },
+            : { focus: "alert", formError: payload.outcome.message, formAction: blocked ? "pricing" : null },
         );
         return;
       }
@@ -307,6 +320,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       fieldError,
       senderError,
       formError,
+      formAction,
       focus,
       printSummary,
       setText,
@@ -332,6 +346,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       dismissSenderError,
       fieldError,
       focus,
+      formAction,
       formError,
       history,
       signedIn,

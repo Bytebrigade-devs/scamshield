@@ -26,6 +26,7 @@ export function InputScreen() {
     fieldError,
     senderError,
     formError,
+    formAction,
     cap,
     setText,
     setSender,
@@ -88,6 +89,11 @@ export function InputScreen() {
         {alert ? (
           <div className="form-alert" role="alert" id="form-error" tabIndex={-1}>
             {sanitizeText(alert)}
+            {formAction === "pricing" ? (
+              <a className="btn btn--ghost" href="/pricing">
+                Start your 7-day trial or choose a plan
+              </a>
+            ) : null}
             {config === null ? (
               <button type="button" className="btn btn--ghost" onClick={retryConfig}>
                 Try connecting again
