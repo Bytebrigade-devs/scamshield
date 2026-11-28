@@ -16,6 +16,8 @@ import { ShieldIcon } from "@/components/ui/icons";
 export default function AuthForm({ mode, next = null }: { mode: "signup" | "login"; next?: string | null }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -75,6 +77,10 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
     setError(null);
     setPasswordError(null);
     setInfo(null);
+    if (mode === "signup" && (!firstName.trim() || !lastName.trim())) {
+      setError("Enter your first and last name.");
+      return;
+    }
     if (mode === "signup" && password.length < 8) {
       setPasswordError("Password must be at least 8 characters.");
       return;
@@ -96,7 +102,7 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, firstName: firstName.trim(), lastName: lastName.trim() }),
         });
         if (register.status !== 502 && register.status !== 503) {
           const payload = (await register.json().catch(() => null)) as
@@ -117,7 +123,10 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         const { data, error: signUpError } = await auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: window.location.origin + "/account/subscription" },
+          options: {
+            emailRedirectTo: window.location.origin + "/account/subscription",
+            data: { first_name: firstName.trim(), last_name: lastName.trim() },
+          },
         });
         if (signUpError) throw signUpError;
         if (!data.session) {
@@ -158,6 +167,16 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         </p>
         {DEMO_MODE && <p className="mt-3 text-sm text-muted">Frontend demo: use any email and a dummy password. Nothing is authenticated or sent to a server.</p>}
         <form onSubmit={submit} className="mt-6 space-y-4">
+          {isSignup && <>
+            <Field
+              label="First name" name="firstName" required autoComplete="given-name" maxLength={100}
+              value={firstName} onChange={(e) => setFirstName(e.target.value)}
+            />
+            <Field
+              label="Last name" name="lastName" required autoComplete="family-name" maxLength={100}
+              value={lastName} onChange={(e) => setLastName(e.target.value)}
+            />
+          </>}
           <Field
             label="Email" type="email" required autoComplete="email" placeholder="you@example.com"
             value={email} onChange={(e) => setEmail(e.target.value)}

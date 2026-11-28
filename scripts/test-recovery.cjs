@@ -320,6 +320,7 @@ function signupHarness(options = {}) {
   const sent = [];
   const files = [];
   const created = [];
+  const createdParams = [];
   const deleted = [];
   const probeCalls = [];
   let linkCalls = 0;
@@ -354,7 +355,9 @@ function signupHarness(options = {}) {
         ? {
             auth: {
               admin: {
-                createUser: async ({ email }) => {
+                createUser: async (attributes) => {
+                  createdParams.push(attributes);
+                  const { email } = attributes;
                   if (existingUser) return { data: null, error: { message: 'User already registered' } };
                   created.push(email);
                   return { data: { user: { id: 'new-user-id' } }, error: null };
@@ -389,7 +392,7 @@ function signupHarness(options = {}) {
   }, { process: { env: processEnv } });
   const request = body => routes.POST({ json: async () => body, headers: { get: () => null } });
   return {
-    routes, sent, files, created, deleted, probeCalls,
+    routes, sent, files, created, createdParams, deleted, probeCalls,
     get linkCalls() { return linkCalls; },
     request,
   };
@@ -406,6 +409,34 @@ test('signup route: creates the account and emails its verification link, return
   assert.equal(api.sent[0].url, 'https://api.resend.com/emails');
   assert.ok(api.sent[0].body.text.includes('https://example.test/verify?type=signup&email=new@example.test'));
   assert.equal(api.sent[0].body.subject, 'Confirm your ScamShield account');
+});
+
+test('signup route: stores the first and last name and refuses names over 100 characters', async () => {
+  const api = signupHarness();
+  const result = await api.request({
+    email: 'named@example.test',
+    password: 'longenough1',
+    firstName: ' Ada ',
+    lastName: ' Lovelace ',
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(
+    plain(api.createdParams[0].user_metadata),
+    { first_name: 'Ada', last_name: 'Lovelace' },
+    'the names are trimmed and stored on the account',
+  );
+
+  const tooLong = signupHarness();
+  const bad = await tooLong.request({
+    email: 'named2@example.test',
+    password: 'longenough1',
+    firstName: 'a'.repeat(101),
+    lastName: 'Lovelace',
+  });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /100 characters/);
+  assert.equal(tooLong.created.length, 0);
+  assert.equal(tooLong.sent.length, 0);
 });
 
 test('signup route: no sender configured is a 503 and creates nothing', async () => {

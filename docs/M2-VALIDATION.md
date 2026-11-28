@@ -59,7 +59,7 @@ no tokens, links or passwords printed):
   an unknown plan answered 400. `emailSent` was `false` because `TRIAL_EMAIL_FROM` is not set, so
   the trial-start email was not attempted.
 
-Test suite: `pnpm test:recovery` reports **39 passed, 0 failed** — the previous 38 plus the admin-outage case from S1 below. The earlier 35 were the previous round plus three
+Test suite: `pnpm test:recovery` reports **40 passed, 0 failed** — the previous 39 plus the signup-name case below. The earlier 35 were the previous round plus three
 regression cases (resend for an unknown address, resend with a wrong password, resend without an
 anon key) and the unknown-address case rewritten around the real `generateLink` behaviour. The
 file's test structure was also repaired: the expiry-window and Reply-To groups had been inserted
@@ -126,6 +126,19 @@ Review: **CHANGES REQUESTED**, 2 blocking + 4 should-fix. Fixed in this round un
   credential exists in this workspace. Set Authentication → Email → Email OTP Expiration to 300
   seconds, then run `pnpm verify:otp-expiry` and replace this line with the pass. Until then the
   "5 minutes" copy is a known-wrong claim.
+
+## Signup name fields — 28 November 2026
+
+The team signup now matches the private M2 app: first name and last name are required, trimmed and
+stored on the account. `POST /api/auth/confirmation-link` accepts optional `firstName` / `lastName`,
+rejects either over 100 characters with 400, and passes `user_metadata: { first_name, last_name }`
+to the service-role `createUser`. The client-side `signUp` fallback carries the same values in
+`options.data`. Existing clients that omit the names still work.
+
+- `pnpm test:recovery`: **40 passed** (39 + a case asserting trimmed metadata and the 100-character
+  refusal); `pnpm typecheck` and the production build pass. Branch `feat/m2-signup-names`.
+- This closes the visible difference between the team signup (`scamshield-liart-five`) and the
+  private signup (`scamshield-m2-private`).
 
 ## Confirmation link for signup, emailed code for password reset — 21 November 2026
 

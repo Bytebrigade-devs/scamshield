@@ -68,10 +68,15 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null;
   }
-  const record = (body ?? {}) as { email?: unknown; password?: unknown; resend?: unknown };
+  const record = (body ?? {}) as { email?: unknown; password?: unknown; resend?: unknown; firstName?: unknown; lastName?: unknown };
   const email = typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
   const resendOnly = record.resend === true;
   const password = typeof record.password === "string" ? record.password : "";
+  const firstName = typeof record.firstName === "string" ? record.firstName.trim() : "";
+  const lastName = typeof record.lastName === "string" ? record.lastName.trim() : "";
+  if (firstName.length > 100 || lastName.length > 100) {
+    return response({ error: "Names must be 100 characters or fewer." }, 400);
+  }
   if (email.length === 0 || email.length > 254 || !EMAIL_PATTERN.test(email)) {
     return response({ error: "Enter a valid email address." }, 400);
   }
@@ -132,7 +137,12 @@ export async function POST(req: NextRequest) {
 
   let createdId: string | null = null;
   if (!resendOnly) {
-    const created = await admin.auth.admin.createUser({ email, password, email_confirm: false });
+    const created = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: false,
+      ...(firstName || lastName ? { user_metadata: { first_name: firstName, last_name: lastName } } : {}),
+    });
     if (created.error) {
       const message = created.error.message ?? "";
       if (/already registered|already exists/i.test(message)) {
