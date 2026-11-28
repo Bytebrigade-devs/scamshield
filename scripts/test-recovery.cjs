@@ -25,6 +25,8 @@ const otpLib = load('src/lib/otp.ts');
 const templateLib = load('src/lib/auth-email-templates.ts');
 // Pure signup-outcome helpers (no env, no network) — used by the route and by the client screen.
 const signupLib = load('src/lib/auth-signup.ts');
+// Pure profile-ensure helper (no env, no network).
+const profileLib = load('src/lib/auth-profile.ts');
 // Values created inside the VM carry a different prototype, so structural assertions are
 // normalised through JSON first; otherwise deepEqual rejects identical shapes.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -519,6 +521,100 @@ test('signup helpers: a duplicate is recognised on both paths and never guessed'
   assert.equal(signupLib.isExistingAccountResponse(409, { error: 'Something else' }), false);
   assert.equal(signupLib.isExistingAccountResponse(403, body), false, 'a different refusal is not this notice');
   assert.equal(signupLib.isExistingAccountResponse(409, null), false);
+});
+
+// ---- profile row: ensure it exists on the first successful login ----
+
+function ensureHarness(options = {}) {
+  const { token = 'valid-token', user = { id: 'user-1', user_metadata: { first_name: ' Ada ', last_name: ' Lovelace ' } }, getUserFails = false, insertFails = false, serviceKey = 'service-role-key' } = options;
+  const inserted = [];
+  const looked = [];
+  const processEnv = {
+    NEXT_PUBLIC_SUPABASE_URL: 'https://example.test',
+    SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+  };
+  const routes = load('src/app/api/auth/ensure-profile/route.ts', {
+    'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
+    '@supabase/supabase-js': {
+      createClient: () => ({
+        auth: {
+          getUser: async value => {
+            looked.push(value);
+            if (getUserFails) return { data: { user: null }, error: { message: 'invalid JWT' } };
+            return { data: { user }, error: null };
+          },
+        },
+        from: () => ({
+          upsert: async (row, opts) => {
+            inserted.push({ row, opts });
+            return insertFails ? { error: { message: 'permission denied' } } : { error: null };
+          },
+        }),
+      }),
+    },
+    '@/lib/auth-profile': profileLib,
+  }, { process: { env: processEnv } });
+  const request = (bearer = token, headers = {}) =>
+    routes.POST({ headers: { get: name => (name.toLowerCase() === 'authorization' ? (bearer ? `Bearer ${bearer}` : null) : (headers[name] ?? null)) } });
+  return { routes, inserted, looked, request };
+}
+
+test('ensure-profile: a missing row is created from the account metadata, trimmed and capped', async () => {
+  const api = ensureHarness();
+  const result = await api.request();
+  assert.equal(result.status, 200);
+  assert.deepEqual(plain(result.body), { ok: true });
+  assert.equal(api.inserted.length, 1);
+  assert.deepEqual(plain(api.inserted[0].row), { user_id: 'user-1', first_name: 'Ada', last_name: 'Lovelace' });
+  assert.deepEqual(plain(api.inserted[0].opts), { onConflict: 'user_id', ignoreDuplicates: true },
+    'an existing row is never overwritten');
+});
+
+test('ensure-profile: control and zero-width characters are cleaned before the insert', async () => {
+  const CRLF = String.fromCharCode(13, 10);
+  const ZWSP = String.fromCharCode(0x200b);
+  const api = ensureHarness({ user: { id: 'u2', user_metadata: { first_name: `Ada${CRLF}Bcc: x@y`, last_name: `Love${ZWSP}lace` } } });
+  const result = await api.request();
+  assert.equal(result.status, 200);
+  assert.deepEqual(plain(api.inserted[0].row), { user_id: 'u2', first_name: 'Ada Bcc: x@y', last_name: 'Lovelace' });
+});
+
+test('ensure-profile: no token is 401 and touches nothing', async () => {
+  const api = ensureHarness();
+  const result = await api.request(null);
+  assert.equal(result.status, 401);
+  assert.equal(api.looked.length, 0);
+  assert.equal(api.inserted.length, 0);
+});
+
+test('ensure-profile: an invalid token is 401 and inserts nothing', async () => {
+  const api = ensureHarness({ getUserFails: true });
+  const result = await api.request('stale-token');
+  assert.equal(result.status, 401);
+  assert.deepEqual(api.looked, ['stale-token']);
+  assert.equal(api.inserted.length, 0);
+});
+
+test('ensure-profile: an account with no name writes no row and is not an error', async () => {
+  const api = ensureHarness({ user: { id: 'u3', user_metadata: {} } });
+  const result = await api.request();
+  assert.equal(result.status, 200);
+  assert.deepEqual(plain(result.body), { ok: true, profile: null });
+  assert.equal(api.inserted.length, 0, 'an all-empty row would be noise, not data');
+});
+
+test('ensure-profile: a storage failure is reported, never a silent success', async () => {
+  const api = ensureHarness({ insertFails: true });
+  const result = await api.request();
+  assert.equal(result.status, 502);
+  assert.equal(api.inserted.length, 1);
+});
+
+test('ensure-profile: an unconfigured server answers 503 before any lookup', async () => {
+  const api = ensureHarness({ serviceKey: '' });
+  const result = await api.request();
+  assert.equal(result.status, 503);
+  assert.equal(api.looked.length, 0);
 });
 
 test('signup route: no sender configured is a 503 and creates nothing', async () => {

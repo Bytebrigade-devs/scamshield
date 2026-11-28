@@ -177,6 +177,29 @@ reset the password, instead of a bare sentence on one path and a **false success
 - **Not covered:** the auth screens are not in the Playwright suite, so the rendered notice and its links are asserted
   by the helper and the route test, not by a browser.
 
+## Ensure-profile on first login — 28 November 2026
+
+`public.profiles` was empty on the live project while one account (`svishwa0800@outlook.com`, 22:01:17 UTC) carried
+its names in metadata. The Vercel log explains it: `[auth-mail] Resend rejected … HTTP 403 - You can only send
+testing emails to your own email address (lahiruachintha23@gmail.com)` with a **502** on the route. Resend's test
+sender refuses every recipient except the account owner, so the route deleted its account, the page fell back to
+Supabase `signUp`, and that path cannot write the row — confirmation is required, so there is no session and
+`profiles_own_insert` refuses the browser insert.
+
+`POST /api/auth/ensure-profile` now runs after a successful login and creates the row when it is missing:
+
+- **Subject** comes from the verified token, never the body — one caller cannot touch another account.
+- **Name** comes from that account's `user_metadata`, cleaned (control/zero-width stripped, whitespace collapsed, capped
+  at 100) — so this route cannot write an arbitrary name.
+- **Never overwrites**: `ON CONFLICT DO NOTHING`, so an existing or edited row survives every login.
+- No name ⇒ **no row** and a `200 {ok:true, profile:null}` — an all-empty row would be noise, not data.
+- Missing/invalid token ⇒ **401**; storage failure ⇒ **502**; unconfigured server ⇒ **503** before any lookup.
+
+- `pnpm test:recovery`: **48 passed** (41 + 7 ensure-profile cases: create, cleaning, no token, invalid token, no
+  names, storage failure, unconfigured server). `pnpm typecheck` and ESLint clean. Branch `feat/m2-ensure-profile`.
+- **Not covered:** the login screen's call is not browser-tested (the auth screens are not in the Playwright suite);
+  the next real login on production is the observation that closes it.
+
 ## Confirmation link for signup, emailed code for password reset — 21 November 2026
 
 Scope: registration verification uses Supabase's emailed confirmation link (`signUp` with `emailRedirectTo`, plus a resend action for unconfirmed accounts). Password reset uses an emailed code that M2 issues itself: `POST /api/auth/recovery-code` calls the service-role admin API (`generateLink({ type: "recovery" })` → `email_otp`) and delivers it through Resend, then the browser exchanges it with `verifyOtp({ type: "recovery" })` and `/reset-password` sets the new password. This removes the reset flow's dependency on the Supabase project's SMTP settings. The code length is a Supabase project setting, not a constant — **this project issues 8 digits**, so nothing in the app may pin 6. No schema, entitlement or billing behaviour changed.
