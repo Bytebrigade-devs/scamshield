@@ -158,6 +158,25 @@ policy (`user_id = auth.uid()`). **A failed row never fails the signup** — it 
 goes out, and the `user_metadata` copy remains the backfill source. `scripts/test-recovery.cjs` asserts the row, the
 cleaned values, the nameless case (no row) and the swallowed failure.
 
+## Duplicate-email detection at signup — 28 November 2026
+
+An address that already has an account now produces one notice on both signup paths, with links to log in and to
+reset the password, instead of a bare sentence on one path and a **false success** on the other.
+
+- **Route:** `createUser` failures are matched on GoTrue's `email_exists` code first, message regex second, and answer
+  **409** with `EXISTING_ACCOUNT_MESSAGE` (which names both account states, because "log in" is wrong for an account
+  that was never confirmed). Verified by test to create no account, send no mail, generate no link and write no
+  profile row.
+- **Client fallback:** Supabase answers a duplicate `signUp` with an obfuscated success — a user object whose
+  `identities` array is empty. `src/lib/auth-signup.ts::isExistingAccountSignUp` reads that, the screen shows the
+  notice with **Log in** / **Forgot password?** links, skips the "check your email" state, and **skips the profile
+  upsert** (that row belongs to the account's real owner, not to whoever typed the address). Unrecognised shapes
+  return `false`, so a Supabase change cannot block a genuine signup.
+- `pnpm test:recovery`: **41 passed** (40 + the duplicate notice, with the helper cases inside it); `pnpm typecheck` and
+  ESLint clean. Branch `feat/m2-existing-email-notice`.
+- **Not covered:** the auth screens are not in the Playwright suite, so the rendered notice and its links are asserted
+  by the helper and the route test, not by a browser.
+
 ## Confirmation link for signup, emailed code for password reset — 21 November 2026
 
 Scope: registration verification uses Supabase's emailed confirmation link (`signUp` with `emailRedirectTo`, plus a resend action for unconfirmed accounts). Password reset uses an emailed code that M2 issues itself: `POST /api/auth/recovery-code` calls the service-role admin API (`generateLink({ type: "recovery" })` → `email_otp`) and delivers it through Resend, then the browser exchanges it with `verifyOtp({ type: "recovery" })` and `/reset-password` sets the new password. This removes the reset flow's dependency on the Supabase project's SMTP settings. The code length is a Supabase project setting, not a constant — **this project issues 8 digits**, so nothing in the app may pin 6. No schema, entitlement or billing behaviour changed.
