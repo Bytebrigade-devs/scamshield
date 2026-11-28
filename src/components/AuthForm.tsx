@@ -9,6 +9,24 @@ import { demoSignIn } from "@/lib/demo-store";
 import { authPath } from "@/lib/checkout-path";
 import { formatOtpExpiry, isUnconfirmedEmailError } from "@/lib/otp";
 import { EXISTING_ACCOUNT_MESSAGE, isExistingAccountResponse, isExistingAccountSignUp } from "@/lib/auth-signup";
+
+/**
+ * Best-effort profile-row creation after a successful login (`POST /api/auth/ensure-profile`).
+ * The route derives the subject from the token and the name from the account's own metadata, and inserts only when the
+ * row is missing — so calling it on every login is safe, and a failure simply means the next login tries again.
+ */
+async function ensureProfileRow(token: string | null | undefined): Promise<void> {
+  if (typeof token !== "string" || token.length === 0) return;
+  try {
+    await fetch("/api/auth/ensure-profile", {
+      method: "POST",
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    /* A missing profile row is not worth failing a login over. */
+  }
+}
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Alert, Card } from "@/components/ui/Card";
@@ -173,7 +191,7 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           return;
         }
       } else {
-        const { error: signInError } = await auth.signInWithPassword({ email, password });
+        const { data: signedIn, error: signInError } = await auth.signInWithPassword({ email, password });
         if (signInError) {
           if (isUnconfirmedEmailError(signInError)) {
             setConfirmEmail(email.trim());
@@ -182,6 +200,10 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           }
           throw signInError;
         }
+        // Now that there is a session, make sure the account has its profile row. Signup writes it on the app's own
+        // route, but the `signUp` fallback and every account created before the name fields have no row — this one
+        // place covers all of them, and never blocks the login.
+        await ensureProfileRow(signedIn.session?.access_token);
       }
       setPassword("");
       router.push(destination);
