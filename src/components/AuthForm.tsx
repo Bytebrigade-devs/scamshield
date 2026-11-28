@@ -8,6 +8,7 @@ import { getSupabase } from "@/lib/supabase";
 import { demoSignIn } from "@/lib/demo-store";
 import { authPath } from "@/lib/checkout-path";
 import { formatOtpExpiry, isUnconfirmedEmailError } from "@/lib/otp";
+import { EXISTING_ACCOUNT_MESSAGE, isExistingAccountResponse, isExistingAccountSignUp } from "@/lib/auth-signup";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Alert, Card } from "@/components/ui/Card";
@@ -20,6 +21,9 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Set when the address already has an account. Both signup paths land here — the route's 409 and
+  // Supabase's obfuscated duplicate-success — so the notice and its links cannot drift apart.
+  const [existingAccount, setExistingAccount] = useState(false);
   const [firstNameError, setFirstNameError] = useState<string | null>(null);
   const [lastNameError, setLastNameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -77,6 +81,7 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setExistingAccount(false);
     setFirstNameError(null);
     setLastNameError(null);
     setPasswordError(null);
@@ -114,6 +119,11 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         if (register.status !== 502 && register.status !== 503) {
           const payload = (await register.json().catch(() => null)) as
             { error?: string; expiresInSeconds?: number } | null;
+          // 409 means the address is taken. Say so, with a way forward, instead of a bare sentence.
+          if (isExistingAccountResponse(register.status, payload)) {
+            setExistingAccount(true);
+            return;
+          }
           if (!register.ok) throw new Error(payload?.error || "The account could not be created.");
           awaitConfirmation(
             email.trim(),
@@ -136,6 +146,14 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           },
         });
         if (signUpError) throw signUpError;
+        // Supabase answers a duplicate signup with an obfuscated success: a user object whose
+        // `identities` array is empty, and no mail. Without this check the screen told the person to
+        // look in an inbox where nothing was sent, and wrote a profile row for an account that is not
+        // theirs to write.
+        if (isExistingAccountSignUp(data)) {
+          setExistingAccount(true);
+          return;
+        }
         if (data.user) {
           // This branch exists because the app's own route was unavailable, so the row has to be
           // written from the browser. The table's `profiles_own_insert` policy allows exactly this
@@ -212,6 +230,14 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           {!isSignup && <Link href="/forgot-password" className="link inline-block text-sm">Forgot password?</Link>}
           {DEMO_MODE && !isSignup && <Button variant="secondary" block onClick={() => { demoSignIn("demo@scamshield.test"); router.push("/account/subscription"); }}>Use demo account</Button>}
           {error && <Alert tone="danger">{error}</Alert>}
+          {existingAccount && (
+            <Alert tone="danger">
+              {EXISTING_ACCOUNT_MESSAGE}{" "}
+              <Link href="/login" className="link">Log in</Link>
+              {" · "}
+              <Link href="/forgot-password" className="link">Forgot password?</Link>
+            </Alert>
+          )}
           {info && <Alert tone="success">{info}</Alert>}
           <Button
             type="submit" block size="lg" loading={busy}

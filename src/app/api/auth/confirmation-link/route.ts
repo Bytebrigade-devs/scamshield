@@ -4,6 +4,7 @@ import { authReplyTo, mailChannel, sendAuthMail } from "@/lib/auth-mail";
 import { confirmationEmail } from "@/lib/auth-email-templates";
 import { otpExpiryLabel, otpExpirySeconds } from "@/lib/auth-otp-expiry";
 import { createBudgetedLimiter } from "@/lib/recovery-code";
+import { EXISTING_ACCOUNT_MESSAGE } from "@/lib/auth-signup";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -163,9 +164,14 @@ export async function POST(req: NextRequest) {
       ...(Object.keys(userMetadata).length > 0 ? { user_metadata: userMetadata } : {}),
     });
     if (created.error) {
-      const message = created.error.message ?? "";
-      if (/already registered|already exists/i.test(message)) {
-        return response({ error: "An account with this email already exists. Log in instead." }, 409);
+      const failure = created.error as { code?: string | null; message?: string | null };
+      const message = failure.message ?? "";
+      // GoTrue answers `email_exists` (HTTP 422) for a registered address; the message regex is the
+      // fallback for shapes that omit the code. Signup still answers 409 — ordinary signup forms do
+      // tell a person their address is taken — and the notice names both account states, because
+      // "log in" alone is wrong for an account that was never confirmed.
+      if (failure.code === "email_exists" || /already registered|already exists/i.test(message)) {
+        return response({ error: EXISTING_ACCOUNT_MESSAGE }, 409);
       }
       return response({ error: "The account could not be created. Try again." }, 502);
     }

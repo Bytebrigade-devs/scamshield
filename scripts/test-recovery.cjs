@@ -23,6 +23,8 @@ const otpLib = load('src/lib/otp.ts');
 // auth-otp-expiry reads AUTH_OTP_EXPIRY_SECONDS, so each harness loads its own copy with its own
 // environment — a module's globals are its own, not shared with the module that imports it.
 const templateLib = load('src/lib/auth-email-templates.ts');
+// Pure signup-outcome helpers (no env, no network) — used by the route and by the client screen.
+const signupLib = load('src/lib/auth-signup.ts');
 // Values created inside the VM carry a different prototype, so structural assertions are
 // normalised through JSON first; otherwise deepEqual rejects identical shapes.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -164,6 +166,7 @@ function routeHarness(options = {}) {
     '@/lib/recovery-code': lib,
     '@/lib/otp': otpLib,
     '@/lib/auth-mail': authMail,
+    '@/lib/auth-signup': signupLib,
     '@/lib/auth-email-templates': templateLib,
     '@/lib/auth-otp-expiry': expiry,
   }, { process: { env: processEnv } });
@@ -398,6 +401,7 @@ function signupHarness(options = {}) {
           }),
     },
     '@/lib/auth-mail': authMail,
+    '@/lib/auth-signup': signupLib,
     '@/lib/recovery-code': lib,
     '@/lib/auth-email-templates': templateLib,
     '@/lib/auth-otp-expiry': expiry,
@@ -499,6 +503,24 @@ test('signup route: stores the first and last name and refuses names over 100 ch
   assert.equal(tooLong.sent.length, 0);
 });
 
+test('signup helpers: a duplicate is recognised on both paths and never guessed', () => {
+  // Supabase's obfuscated duplicate-success shape.
+  assert.equal(signupLib.isExistingAccountSignUp({ user: { id: 'u1', identities: [] } }), true);
+  // A genuine new signup carries one identity and must not be treated as a duplicate.
+  assert.equal(signupLib.isExistingAccountSignUp({ user: { id: 'u2', identities: [{ provider: 'email' }] } }), false);
+  // Anything we cannot recognise keeps the old behaviour rather than blocking a real signup.
+  for (const value of [null, undefined, {}, { user: null }, { user: {} }, { user: { identities: 'none' } }]) {
+    assert.equal(signupLib.isExistingAccountSignUp(value), false);
+  }
+
+  // The route's 409 is recognised by its body, not by the status alone.
+  const body = { error: signupLib.EXISTING_ACCOUNT_MESSAGE };
+  assert.equal(signupLib.isExistingAccountResponse(409, body), true);
+  assert.equal(signupLib.isExistingAccountResponse(409, { error: 'Something else' }), false);
+  assert.equal(signupLib.isExistingAccountResponse(403, body), false, 'a different refusal is not this notice');
+  assert.equal(signupLib.isExistingAccountResponse(409, null), false);
+});
+
 test('signup route: no sender configured is a 503 and creates nothing', async () => {
   const api = signupHarness({ env: { RESEND_API_KEY: '' } });
   const result = await api.request({ email: 'new@example.test', password: 'longenough1' });
@@ -510,10 +532,19 @@ test('signup route: no sender configured is a 503 and creates nothing', async ()
 
 test('signup route: an existing address is refused without sending anything', async () => {
   const api = signupHarness({ existingUser: true });
-  const result = await api.request({ email: 'new@example.test', password: 'longenough1' });
+  const result = await api.request({
+    email: 'new@example.test', password: 'longenough1', firstName: 'Ada', lastName: 'Lovelace',
+  });
   assert.equal(result.status, 409);
-  assert.match(result.body.error, /already exists/);
+  // The notice names both account states, so an unconfirmed account is not told to just "log in".
+  assert.equal(result.body.error, signupLib.EXISTING_ACCOUNT_MESSAGE);
+  assert.match(result.body.error, /Log in/);
+  assert.match(result.body.error, /Resend confirmation email/);
   assert.equal(api.sent.length, 0);
+  assert.equal(api.created.length, 0, 'no account is created');
+  assert.equal(api.deleted.length, 0, 'nothing is created then deleted either');
+  assert.equal(api.profileRows.length, 0, 'no profile row is written');
+  assert.equal(api.linkCalls, 0, 'no confirmation link is generated');
 });
 
 test('signup route: a failed send removes the account it just created', async () => {
