@@ -46,6 +46,19 @@ const limiter = createBudgetedLimiter({ windowMs: 10 * 60_000, addressMax: 5, ca
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * Names are display values, not identity. Strip control characters (which could become header or
+ * markup injection in a future email/PDF) and zero-width characters, collapse whitespace, trim.
+ */
+function cleanName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -68,10 +81,15 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null;
   }
-  const record = (body ?? {}) as { email?: unknown; password?: unknown; resend?: unknown };
+  const record = (body ?? {}) as { email?: unknown; password?: unknown; resend?: unknown; firstName?: unknown; lastName?: unknown };
   const email = typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
   const resendOnly = record.resend === true;
   const password = typeof record.password === "string" ? record.password : "";
+  const firstName = cleanName(record.firstName);
+  const lastName = cleanName(record.lastName);
+  if (firstName.length > 100 || lastName.length > 100) {
+    return response({ error: "Names must be 100 characters or fewer." }, 400);
+  }
   if (email.length === 0 || email.length > 254 || !EMAIL_PATTERN.test(email)) {
     return response({ error: "Enter a valid email address." }, 400);
   }
@@ -132,7 +150,18 @@ export async function POST(req: NextRequest) {
 
   let createdId: string | null = null;
   if (!resendOnly) {
-    const created = await admin.auth.admin.createUser({ email, password, email_confirm: false });
+    // `user_metadata` is writable by the account holder (`auth.updateUser({ data })`), so the name is
+    // a display value, not verified identity. Only the keys actually supplied are stored.
+    const userMetadata = {
+      ...(firstName ? { first_name: firstName } : {}),
+      ...(lastName ? { last_name: lastName } : {}),
+    };
+    const created = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: false,
+      ...(Object.keys(userMetadata).length > 0 ? { user_metadata: userMetadata } : {}),
+    });
     if (created.error) {
       const message = created.error.message ?? "";
       if (/already registered|already exists/i.test(message)) {
@@ -141,6 +170,18 @@ export async function POST(req: NextRequest) {
       return response({ error: "The account could not be created. Try again." }, 502);
     }
     createdId = created.data.user?.id ?? null;
+    // The name also goes into public.profiles, which is what the dashboard, the profile screen and
+    // future emails read — reading `user_metadata` server-side needs a privileged admin call, and
+    // that is the cost the table exists to remove (table applied 28 November 2026). A failed row
+    // must never fail the signup: the account exists and the metadata copy is the backfill source.
+    if (createdId !== null && (firstName.length > 0 || lastName.length > 0)) {
+      const profile = await admin
+        .from("profiles")
+        .upsert({ user_id: createdId, first_name: firstName, last_name: lastName }, { onConflict: "user_id" });
+      if (profile.error) {
+        console.error(`[auth] profile row not written for ${createdId}: ${profile.error.message}`);
+      }
+    }
   }
 
   const link = await admin.auth.admin.generateLink({ type: "signup", email, password });

@@ -59,7 +59,7 @@ no tokens, links or passwords printed):
   an unknown plan answered 400. `emailSent` was `false` because `TRIAL_EMAIL_FROM` is not set, so
   the trial-start email was not attempted.
 
-Test suite: `pnpm test:recovery` reports **39 passed, 0 failed** — the previous 38 plus the admin-outage case from S1 below. The earlier 35 were the previous round plus three
+Test suite: `pnpm test:recovery` reports **40 passed, 0 failed** — the previous 39 plus the signup-name case below. The earlier 35 were the previous round plus three
 regression cases (resend for an unknown address, resend with a wrong password, resend without an
 anon key) and the unknown-address case rewritten around the real `generateLink` behaviour. The
 file's test structure was also repaired: the expiry-window and Reply-To groups had been inserted
@@ -126,6 +126,37 @@ Review: **CHANGES REQUESTED**, 2 blocking + 4 should-fix. Fixed in this round un
   credential exists in this workspace. Set Authentication → Email → Email OTP Expiration to 300
   seconds, then run `pnpm verify:otp-expiry` and replace this line with the pass. Until then the
   "5 minutes" copy is a known-wrong claim.
+
+## Signup name fields — 28 November 2026
+
+The team signup now matches the private M2 app: first name and last name are required, stored on the
+account, and reported at field level (the empty field carries the error). `POST
+/api/auth/confirmation-link` accepts optional `firstName` / `lastName`, strips control characters
+(which could become header/markup injection in a future email or PDF) and zero-width characters,
+collapses whitespace, rejects either name over 100 characters with 400, and stores **only the keys
+actually supplied** in `user_metadata` as `first_name` / `last_name`. The client-side `signUp`
+fallback carries the same values in `options.data`. Existing clients that omit the names still
+work.
+
+`user_metadata` is writable by the account holder (`auth.updateUser({ data })`), so the name is a
+display value, **not verified identity**. Nothing in `src` reads it yet; it is stored for parity, and
+when M1 adds `/privacy` it must list the name as collected personal data. Browser coverage of the
+two fields is not in the Playwright suite (the auth screens are not there); the route test and the
+build are the current evidence.
+
+- `pnpm test:recovery`: **40 passed** (the existing signup-name case now also covers control/zero-width
+  cleaning and partial-key storage); `pnpm typecheck` and the production build pass. Branch
+  `feat/m2-signup-names`.
+- This closes the visible difference between the team signup (`scamshield-liart-five`) and the
+  private signup (`scamshield-m2-private`).
+
+**Profile row — 29 November 2026.** The name is also written to `public.profiles` (applied 28 November 2026), which
+is what the dashboard, the profile screen and future emails read; reading `user_metadata` server-side needs a
+privileged admin call. The route upserts `{ user_id, first_name, last_name }` right after `createUser` with the
+service role, and the client-side `signUp` fallback upserts its own row under the table's `profiles_own_insert`
+policy (`user_id = auth.uid()`). **A failed row never fails the signup** — it is logged, the confirmation mail still
+goes out, and the `user_metadata` copy remains the backfill source. `scripts/test-recovery.cjs` asserts the row, the
+cleaned values, the nameless case (no row) and the swallowed failure.
 
 ## Confirmation link for signup, emailed code for password reset — 21 November 2026
 

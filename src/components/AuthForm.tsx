@@ -16,8 +16,12 @@ import { ShieldIcon } from "@/components/ui/icons";
 export default function AuthForm({ mode, next = null }: { mode: "signup" | "login"; next?: string | null }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [firstNameError, setFirstNameError] = useState<string | null>(null);
+  const [lastNameError, setLastNameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,8 +77,17 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFirstNameError(null);
+    setLastNameError(null);
     setPasswordError(null);
     setInfo(null);
+    const missingFirst = mode === "signup" && !firstName.trim();
+    const missingLast = mode === "signup" && !lastName.trim();
+    if (missingFirst || missingLast) {
+      setFirstNameError(missingFirst ? "Enter your first name." : null);
+      setLastNameError(missingLast ? "Enter your last name." : null);
+      return;
+    }
     if (mode === "signup" && password.length < 8) {
       setPasswordError("Password must be at least 8 characters.");
       return;
@@ -96,7 +109,7 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, firstName: firstName.trim(), lastName: lastName.trim() }),
         });
         if (register.status !== 502 && register.status !== 503) {
           const payload = (await register.json().catch(() => null)) as
@@ -117,9 +130,24 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         const { data, error: signUpError } = await auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: window.location.origin + "/account/subscription" },
+          options: {
+            emailRedirectTo: window.location.origin + "/account/subscription",
+            data: { first_name: firstName.trim(), last_name: lastName.trim() },
+          },
         });
         if (signUpError) throw signUpError;
+        if (data.user) {
+          // This branch exists because the app's own route was unavailable, so the row has to be
+          // written from the browser. The table's `profiles_own_insert` policy allows exactly this
+          // row (`user_id = auth.uid()`), and its checks reject a bad value. A failure here must
+          // not fail the signup — the name is already in the account's metadata.
+          await getSupabase()
+            .from("profiles")
+            .upsert(
+              { user_id: data.user.id, first_name: firstName.trim(), last_name: lastName.trim() },
+              { onConflict: "user_id" },
+            );
+        }
         if (!data.session) {
           // Confirmation is required: the emailed link activates the account. Supabase's own mailer
           // delivered this one, so the window is the project setting and is not reported here.
@@ -158,6 +186,18 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         </p>
         {DEMO_MODE && <p className="mt-3 text-sm text-muted">Frontend demo: use any email and a dummy password. Nothing is authenticated or sent to a server.</p>}
         <form onSubmit={submit} className="mt-6 space-y-4">
+          {isSignup && <>
+            <Field
+              label="First name" name="firstName" required autoComplete="given-name" maxLength={100}
+              error={firstNameError}
+              value={firstName} onChange={(e) => setFirstName(e.target.value)}
+            />
+            <Field
+              label="Last name" name="lastName" required autoComplete="family-name" maxLength={100}
+              error={lastNameError}
+              value={lastName} onChange={(e) => setLastName(e.target.value)}
+            />
+          </>}
           <Field
             label="Email" type="email" required autoComplete="email" placeholder="you@example.com"
             value={email} onChange={(e) => setEmail(e.target.value)}
