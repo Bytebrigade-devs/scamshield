@@ -136,6 +136,18 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
           },
         });
         if (signUpError) throw signUpError;
+        if (data.user) {
+          // This branch exists because the app's own route was unavailable, so the row has to be
+          // written from the browser. The table's `profiles_own_insert` policy allows exactly this
+          // row (`user_id = auth.uid()`), and its checks reject a bad value. A failure here must
+          // not fail the signup — the name is already in the account's metadata.
+          await getSupabase()
+            .from("profiles")
+            .upsert(
+              { user_id: data.user.id, first_name: firstName.trim(), last_name: lastName.trim() },
+              { onConflict: "user_id" },
+            );
+        }
         if (!data.session) {
           // Confirmation is required: the emailed link activates the account. Supabase's own mailer
           // delivered this one, so the window is the project setting and is not reported here.

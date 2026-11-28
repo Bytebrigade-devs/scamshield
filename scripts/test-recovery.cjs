@@ -316,6 +316,8 @@ function signupHarness(options = {}) {
     resendStatus = null, resendMessage = null,
     // Default: the account exists, is unconfirmed, and the password is correct.
     probeCode = 'email_not_confirmed', probeStatus = null,
+    // A failed profile row must never fail the signup; the metadata copy is the backfill source.
+    profileFails = false,
   } = options;
   const sent = [];
   const files = [];
@@ -323,6 +325,7 @@ function signupHarness(options = {}) {
   const createdParams = [];
   const deleted = [];
   const probeCalls = [];
+  const profileRows = [];
   let linkCalls = 0;
   const processEnv = {
     NEXT_PUBLIC_SUPABASE_URL: 'https://example.test',
@@ -353,6 +356,15 @@ function signupHarness(options = {}) {
       // The route picks the admin client by service key and the resend probe by anon key.
       createClient: (_url, key) => (key === 'service-role-key'
         ? {
+            // `admin.from("profiles").upsert(...)` — the displayed name (table applied 28 Nov 2026).
+            from: (table) => ({
+              upsert: async (row, opts) => {
+                profileRows.push({ table, row, opts });
+                return profileFails
+                  ? { error: { message: 'permission denied for table profiles' } }
+                  : { error: null };
+              },
+            }),
             auth: {
               admin: {
                 createUser: async (attributes) => {
@@ -392,7 +404,7 @@ function signupHarness(options = {}) {
   }, { process: { env: processEnv } });
   const request = body => routes.POST({ json: async () => body, headers: { get: () => null } });
   return {
-    routes, sent, files, created, createdParams, deleted, probeCalls,
+    routes, sent, files, created, createdParams, deleted, probeCalls, profileRows,
     get linkCalls() { return linkCalls; },
     request,
   };
@@ -446,6 +458,33 @@ test('signup route: stores the first and last name and refuses names over 100 ch
     { first_name: 'Ada' },
     'only the keys actually supplied are stored',
   );
+
+  // The name also lands in public.profiles, which is what the dashboard and future emails read.
+  assert.equal(api.profileRows.length, 1, 'one profile row per created account');
+  assert.deepEqual(plain(api.profileRows[0].row), {
+    user_id: 'new-user-id', first_name: 'Ada', last_name: 'Lovelace',
+  });
+  assert.deepEqual(plain(api.profileRows[0].opts), { onConflict: 'user_id' });
+  assert.equal(cleaned.profileRows.length, 1, 'the cleaned values are what the row carries');
+  assert.deepEqual(
+    plain(cleaned.profileRows[0].row),
+    { user_id: 'new-user-id', first_name: 'Ada Bcc: someone@example.com', last_name: 'Lovelace' },
+  );
+
+  // A nameless account (older clients) writes metadata nothing and a row nothing.
+  const nameless = signupHarness();
+  await nameless.request({ email: 'nameless@example.test', password: 'longenough1' });
+  assert.equal(nameless.created.length, 1);
+  assert.equal(nameless.profileRows.length, 0, 'no name supplied means no profile row');
+
+  // A refused row is logged and the signup still succeeds — the name is not worth an account.
+  const rowFails = signupHarness({ profileFails: true });
+  const survived = await rowFails.request({
+    email: 'rowfail@example.test', password: 'longenough1', firstName: 'Ada', lastName: 'Lovelace',
+  });
+  assert.equal(survived.status, 200, 'a profile-row failure does not fail the signup');
+  assert.equal(rowFails.sent.length, 1, 'the confirmation mail still goes out');
+  assert.equal(rowFails.profileRows.length, 1, 'the attempt was made and its error swallowed');
 
   const tooLong = signupHarness();
   const bad = await tooLong.request({
