@@ -9,6 +9,7 @@ import { evaluateEntitlement } from "@/lib/entitlement";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Alert, Card } from "@/components/ui/Card";
 import { DEMO_MODE } from "@/lib/m2-mode";
+import { Profile, profileRequest } from "@/lib/profile-client";
 import { getSupabase } from "@/lib/supabase";
 
 type Entitlement = ReturnType<typeof evaluateEntitlement>;
@@ -21,6 +22,8 @@ export default function SubscriptionPage() {
   const [error, setError] = useState(""); const [info, setInfo] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [email, setEmail] = useState("");
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState("");
   const [nowMs, setNowMs] = useState(0);
   const load = useCallback(async () => {
     setError("");
@@ -35,6 +38,12 @@ export default function SubscriptionPage() {
         const { data, error } = await getSupabase().auth.getUser();
         if (error) throw error;
         setEmail(data.user?.email ?? "");
+      }
+      if (!DEMO_MODE) {
+        // A failed read of the profile row must not take the entitlement down with it: the subscription card is the
+        // reason this page exists, so the profile is reported on its own.
+        try { setProfile((await profileRequest()).profile); setProfileError(""); }
+        catch (e) { setProfile(null); setProfileError(e instanceof Error ? e.message : "Your details are unavailable."); }
       }
     }
     catch (e) { setError(e instanceof Error ? e.message : "Subscription unavailable."); setAccess(null); setSub(null); setEmail(""); }
@@ -81,6 +90,14 @@ export default function SubscriptionPage() {
     {email && <p className="mt-2 text-sm text-muted">Account: {email}</p>}
     {error && <Alert tone="danger" className="mt-4">{error} <Link className="link" href="/login">Log in</Link> <Button variant="text" onClick={() => void load()}>Retry</Button></Alert>}
     {info && <Alert tone="success" className="mt-4">{info}</Alert>}
+    {!DEMO_MODE && !error && <Card className="mt-6">
+      <h2 className="text-xl font-semibold">Your details</h2>
+      {profileError
+        ? <Alert tone="danger" className="mt-4">{profileError}</Alert>
+        : profile?.displayName
+          ? <><p className="mt-3 text-lg font-medium">{profile.displayName}</p><p className="mt-1 text-sm text-muted">Read from your account profile{profile.createdAt ? ` · saved ${fmt(profile.createdAt)}` : ""}.</p></>
+          : <p className="mt-2 text-sm text-muted">No name is saved for this account yet. It is added the next time you log in.</p>}
+    </Card>}
     {!error && !sub && <Card className="mt-6"><h2 className="text-xl font-semibold">Choose how to get started</h2><p className="mt-2 text-muted">Start your one-time trial or select a mock subscription.</p><Link href="/pricing" className={buttonClass({ className: "mt-4" })}>Choose a plan</Link></Card>}
     {sub && <Card className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">{PLANS[sub.plan]?.name ?? "Unknown"}{sub.billing_cycle === null ? " trial" : " plan"}</h2><span className="rounded-full bg-primary-subtle px-3 py-1 text-sm font-medium capitalize">{sub.renews_at && Date.parse(sub.renews_at) <= nowMs ? "expired" : sub.status}</span></div>

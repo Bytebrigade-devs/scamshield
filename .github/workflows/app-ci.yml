@@ -60,6 +60,8 @@ jobs:
         run: pnpm test:subscription
       - name: Recovery code tests
         run: pnpm test:recovery
+      - name: Profile read tests
+        run: pnpm test:profile
       - name: Build
         run: pnpm build
       - name: Vault model test

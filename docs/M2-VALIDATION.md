@@ -1,5 +1,34 @@
 # M2 local validation
 
+## Profile read path — 29 November 2026
+
+The `public.profiles` row written at signup and by `POST /api/auth/ensure-profile` now has a reader:
+`GET /api/profile` returns the signed-in caller's own row, and `/account/subscription` shows the name above
+the subscription card. Nothing else changed — no schema, no entitlement, no billing behaviour.
+
+- **Read through RLS, not the service role.** The client is built by `verifiedUser` from the anon key plus
+the caller's own bearer token, so PostgREST evaluates `profiles_own_select` as `authenticated`. A test pins
+the anon key and the `Authorization` header so a future refactor cannot quietly reach for the service role.
+- **No `user_id` filter in the query.** A where-clause would scope the rows in the application and hide a
+broken or missing policy; without one the policy decides, and the returned `user_id` is compared to the
+token's user. One matching row is shown, zero rows answers `200 {"profile":null}` (the page says no name is
+saved yet), and more than one row (`PGRST116`) or another user's row answers **502** rather than showing a
+name it cannot vouch for.
+- **Failures stay honest.** No or invalid token → 401, storage error → 502, unconfigured server → 503 before
+any lookup, non-GET → 405. A profile failure is reported on its own card and does not take the entitlement
+read down with it.
+
+Verification on this branch (`main` = `4e465ea`): new `pnpm test:profile` **11/11**; recovery **48/48**,
+subscription **35/35**, M2 OTP **6/6**, vault **6/6**, checker 13 tests (12 pass, 1 pre-existing skip), M4 library
+**680/680**; `tsc` 0, `eslint` 0, production build clean with `/api/profile` listed as dynamic (19 routes).
+
+- **Not proven here:** that a browser renders the card, and that two real accounts cannot see each other's
+  row. The route's wrong-row and multi-row branches are asserted with fakes; the `profiles_own_select` policy
+  is still declared, not observed. The two-account check — own row visible, the other invisible, a foreign
+  `user_id` insert refused by `profiles_own_insert` — is the next live action, and it needs two logins.
+- **Recorded gap:** the applied `public.profiles` DDL (columns, defaults, the two policies) exists only in the
+  project, not in `docs/m2-schema.sql`. It must be written down before the table is recreated anywhere.
+
 ## Resend hardening and full local pass — 28 November 2026
 
 Scope: `POST /api/auth/confirmation-link` no longer trusts its `resend: true` body flag. Supabase's
