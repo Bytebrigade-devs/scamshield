@@ -293,6 +293,67 @@ test("a caller who starts a plan is allowed back into the checker", async ({ pag
   await expect(view(page).getByLabel("Message to check", { exact: true })).toBeVisible();
 });
 
+test("a no-plan caller whose history read is refused is still sent to the plans page", async ({ page }) => {
+  // Exact production report, 29 Nov 2026: `/api/history` answers **403** for a signed-in caller who
+  // has no readable entitlement. Reading that as "anonymous" kept the editor, showed "Sign in" in the
+  // nav, and never ran the plan probe — so the redirect this PR exists for did not fire for the one
+  // group it was written for.
+  await page.route("**/api/history", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "A currently valid plan or trial is required to run a check." }),
+    }),
+  );
+  await page.route("**/api/subscription", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        subscription: null,
+        mocked: false,
+        entitlement: { canRunCheck: false, status: "cancelled", planId: "sentinel", expiresAt: "2026-11-20T06:30:00.000Z", limits: null },
+      }),
+    }),
+  );
+
+  await page.goto("/checker");
+  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
+  await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
+});
+
+test("a signed-in caller is offered Account, not Sign in, even when the history read is refused", async ({ page }) => {
+  // Same 403, but with an active plan: the person is signed in and entitled, so the nav must say so.
+  await page.route("**/api/history", (route) =>
+    route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "A currently valid plan or trial is required to run a check." }) }),
+  );
+  await stubActivePlan(page);
+  await stubCheck(page);
+
+  await page.goto("/checker");
+  await expect(view(page).getByLabel("Message to check", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Scam checker" }).getByRole("link", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Scam checker" }).getByRole("link", { name: "Sign in" })).toHaveCount(0);
+});
+
+test("a plan that lapses before submit sends the caller to the plans page, not a connection error", async ({ page }) => {
+  // `/api/check` answers 403 (not 200 with an outcome) when the caller has no valid plan, so the
+  // client has to recognise it. It used to render "We couldn't reach the checking service" — a false
+  // transport claim for a plan refusal that the user can act on.
+  await stubSession(page);
+  await stubActivePlan(page);
+  await page.route("**/api/check", (route) =>
+    route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "a-valid-plan-is-required" }) }),
+  );
+
+  await page.goto("/checker");
+  await view(page).getByLabel("Message to check", { exact: true }).fill(SCAM_MESSAGE);
+  await submitButton(page).click();
+
+  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
+  await expect(page.getByText(/We couldn’t reach the checking service/)).toHaveCount(0);
+});
+
 test("the checker has no horizontal overflow on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enterAsSignedIn(page);

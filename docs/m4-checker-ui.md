@@ -17,9 +17,17 @@ the refusal but still left the checker on screen.
 
 Rules that keep the redirect honest:
 
-- **Only server answers gate.** The session comes from `GET /api/history`'s 401; the plan comes from
-  `GET /api/subscription`, which returns the same entitlement decision `/api/check` admits on — so the screen and the
-  route cannot disagree.
+- **Only server answers gate.** The plan comes from `GET /api/subscription`, which returns the same entitlement
+  decision `/api/check` admits on, so the screen and the route cannot disagree. Identity comes from **either**
+  authenticated read: a successful `/api/history` **or** `/api/subscription` proves a session, and only an explicit
+  **401 from both** means nobody is signed in.
+- **`/api/history` is not a session signal on its own** (corrected 29 November 2026 after a production report). It
+  answers **403** to a signed-in caller who has no readable entitlement — exactly the no-plan user — so treating it as
+  the session probe made a logged-in person look anonymous: the nav offered "Sign in", and the plan probe was skipped,
+  so the redirect never fired. Anything that is not an explicit refusal leaves the decision open instead of guessing.
+- **A refusal must be reported as a refusal.** `POST /api/check` answers **403** for a caller with no valid plan, not a
+  200 with a rejected outcome, so the client maps 403 to the plan redirect and 503 to "your plan usage could not be
+  confirmed"; only an unrecognised failure keeps the connection message.
 - **Client-side, because the session is client-side.** Supabase keeps its token in browser storage, so the server
   rendering `/checker` cannot know whether a caller is signed in. The refusal is still the server's decision, taken
   from two server answers; only the navigation happens in the browser.

@@ -17,7 +17,11 @@ import { PageHeading, useHeadingFocus } from "./ui";
 
 export function HistoryScreen() {
   useHeadingFocus();
-  const { history, clearHistory, showInput, signedIn } = useChecker();
+  // `historySource`, not `signedIn`: a signed-in caller whose server history could not be read is
+  // still signed in, and the list on screen is then this tab's — labelling it as the account's
+  // would be a lie (29 Nov 2026).
+  const { history, clearHistory, showInput, historySource } = useChecker();
+  const fromAccount = historySource === "server";
 
   return (
     <>
@@ -25,7 +29,7 @@ export function HistoryScreen() {
         eyebrow="Recent checks"
         title="Your check history"
         subtitle={
-          signedIn
+          fromAccount
             ? "Checks saved to your account, retained per your plan. Read-only — retention removes them automatically, not from here."
             : "Up to 20 checks from this tab’s session. This history is not synced with an account."
         }
@@ -33,7 +37,7 @@ export function HistoryScreen() {
 
       <section className="card">
         <h2 className="card__title">
-          {history.length ? (signedIn ? "Checks saved to your account" : "Checks in this tab") : "No checks yet"}
+          {history.length ? (fromAccount ? "Checks saved to your account" : "Checks in this tab") : "No checks yet"}
         </h2>
         {history.length === 0 ? (
           <p className="card__body card__body--muted">
@@ -57,7 +61,7 @@ export function HistoryScreen() {
                 </article>
               ))}
             </div>
-            {!signedIn && (
+            {!fromAccount && (
               <div className="card__actions">
                 <p className="actions-note">Clears this list only. It does not delete provider records.</p>
                 <button className="btn btn--ghost" type="button" id="clear-history" onClick={clearHistory}>
