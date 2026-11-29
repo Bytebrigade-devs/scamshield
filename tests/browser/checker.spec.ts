@@ -84,7 +84,8 @@ test("an anonymous visitor is sent to sign-in, and the checker is never shown", 
   await expect(page.getByText("Sign in to use the scam checker.")).toBeVisible();
   // The checker's editor never reached the DOM, on the way out or here.
   await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Check message" })).toHaveCount(0);
+  // Scoped to the view: the shell's nav keeps its "Check message" tab, which is not a submit button.
+  await expect(view(page).getByRole("button", { name: "Check message" })).toHaveCount(0);
 });
 
 test("input screen renders and the submit button stays disabled until there is text", async ({ page }) => {
@@ -260,9 +261,9 @@ test("a blocked access offers the trial, and a plain input error does not", asyn
   await expect(view(page).getByRole("link", { name: "Start your 7-day trial or choose a plan" })).toHaveCount(0);
 });
 
-test("a signed-in caller with no active plan is sent to the plans page, not shown the checker", async ({ page }) => {
-  // 29 Nov 2026: the checker asks M2's own entitlement decision (`GET /api/subscription`), which is the
-  // same function `/api/check` admits on — so a user with no plan is sent to the plans page up front.
+test("a signed-in caller with no active plan sees a message and a button, not the checker", async ({ page }) => {
+  // 29 Nov 2026, second instruction: no automatic jump to the plans page. The caller is told why and
+  // presses the button themselves; the checker's editor is never rendered.
   await stubSession(page);
   await page.route("**/api/subscription", (route) =>
     route.fulfill({
@@ -277,12 +278,16 @@ test("a signed-in caller with no active plan is sent to the plans page, not show
   );
 
   await page.goto("/checker");
-  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
-  await expect(page.getByRole("heading", { name: "Choose the checking capacity you need", exact: true })).toBeVisible();
-  await expect(page.getByText("A valid plan or trial is needed to run a check")).toBeVisible();
-  // A refusal must never look like a verdict, and the checker is not shown at all.
+  // It stays on the checker and explains; nothing navigates on its own.
+  await expect(page).toHaveURL(/\/checker$/);
+  await expect(view(page).getByRole("heading", { name: "Your plan is not active", exact: true })).toBeVisible();
+  await expect(view(page).getByRole("region", { name: "Plan required" })).toBeVisible();
+  await expect(view(page).getByRole("link", { name: "Choose a plan or start the 7-day trial" })).toHaveAttribute("href", "/pricing?from=checker");
+  await expect(view(page).getByRole("link", { name: /View your subscription/ })).toHaveAttribute("href", "/account/subscription");
+  // A refusal must never look like a verdict, and the editor is not offered at all.
   await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Check message" })).toHaveCount(0);
+  // Scoped to the view: the shell's nav keeps its "Check message" tab, which is not a submit button.
+  await expect(view(page).getByRole("button", { name: "Check message" })).toHaveCount(0);
 });
 
 test("a caller who starts a plan is allowed back into the checker", async ({ page }) => {
@@ -293,7 +298,7 @@ test("a caller who starts a plan is allowed back into the checker", async ({ pag
   await expect(view(page).getByLabel("Message to check", { exact: true })).toBeVisible();
 });
 
-test("a no-plan caller whose history read is refused is still sent to the plans page", async ({ page }) => {
+test("a no-plan caller whose history read is refused still sees the plan message", async ({ page }) => {
   // Exact production report, 29 Nov 2026: `/api/history` answers **403** for a signed-in caller who
   // has no readable entitlement. Reading that as "anonymous" kept the editor, showed "Sign in" in the
   // nav, and never ran the plan probe — so the redirect this PR exists for did not fire for the one
@@ -318,7 +323,8 @@ test("a no-plan caller whose history read is refused is still sent to the plans 
   );
 
   await page.goto("/checker");
-  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
+  await expect(view(page).getByRole("heading", { name: "Your plan is not active", exact: true })).toBeVisible();
+  await expect(view(page).getByRole("link", { name: "Choose a plan or start the 7-day trial" })).toHaveAttribute("href", "/pricing?from=checker");
   await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
 });
 
@@ -336,7 +342,7 @@ test("a signed-in caller is offered Account, not Sign in, even when the history 
   await expect(page.getByRole("navigation", { name: "Scam checker" }).getByRole("link", { name: "Sign in" })).toHaveCount(0);
 });
 
-test("a plan that lapses before submit sends the caller to the plans page, not a connection error", async ({ page }) => {
+test("a plan that lapses before submit shows the plan message, not a connection error", async ({ page }) => {
   // `/api/check` answers 403 (not 200 with an outcome) when the caller has no valid plan, so the
   // client has to recognise it. It used to render "We couldn't reach the checking service" — a false
   // transport claim for a plan refusal that the user can act on.
@@ -350,7 +356,7 @@ test("a plan that lapses before submit sends the caller to the plans page, not a
   await view(page).getByLabel("Message to check", { exact: true }).fill(SCAM_MESSAGE);
   await submitButton(page).click();
 
-  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
+  await expect(view(page).getByRole("heading", { name: "Your plan is not active", exact: true })).toBeVisible();
   await expect(page.getByText(/We couldn’t reach the checking service/)).toHaveCount(0);
 });
 
