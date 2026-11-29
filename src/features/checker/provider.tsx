@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { createSummaryModel } from "@/lib/scam-checker/ui/public/summary.js";
 
-import { loadConfig as fetchConfig, loadHistory, postCheck } from "./http";
+import { loadConfig as fetchConfig, loadAccess, loadHistory, postCheck } from "./http";
 import type { ConfigResult } from "./http";
 import {
   HISTORY_LIMIT,
@@ -28,6 +28,8 @@ import {
   type CheckerConfig,
   type CheckerView,
   type HistoryEntry,
+  type PlanState,
+  type SessionState,
   type SubmittedCheck,
 } from "./model";
 
@@ -79,7 +81,12 @@ interface CheckerContextValue {
    * Sign-in state as the SERVER reports it (28 Nov 2026). `"unknown"` while the probe is in flight,
    * `"out"` only when the server answered 401 — the one state that shows the gate.
    */
-  session: "unknown" | "in" | "out";
+  session: SessionState;
+  /**
+   * Whether the signed-in caller may run a check, from `GET /api/subscription` (29 Nov 2026).
+   * `"blocked"` sends them to the plans page before a message is written; `"unknown"` never gates.
+   */
+  plan: PlanState;
   /** Cap in force right now (configured value, or the documented fallback). */
   cap: number;
 }
@@ -87,7 +94,6 @@ interface CheckerContextValue {
 const CheckerContext = createContext<CheckerContextValue | null>(null);
 
 const CONNECT_FAILED = "We couldn’t reach the checking service or read its response. Your message is still here. Please try again.";
-export const SIGN_IN_REQUIRED = "This checker needs a signed-in account. Your message is still in the editor — sign in, then submit it again.";
 export const CONFIG_UNAVAILABLE_MESSAGE = "We couldn’t load the checking service. Try connecting again before submitting your message.";
 
 export function CheckerProvider({ children }: { children: React.ReactNode }) {
@@ -106,7 +112,10 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
   // Server-verified session state (28 Nov 2026). A check now requires an account, so the screen
   // must know before offering the editor; `"out"` is set only by a server 401, never guessed.
-  const [session, setSession] = useState<"unknown" | "in" | "out">("unknown");
+  const [session, setSession] = useState<SessionState>("unknown");
+  // Plan state (29 Nov 2026): a signed-in caller with no active plan learns it here rather than
+  // after submitting. Server-resolved, so `"unknown"` never hides the editor on a guess.
+  const [plan, setPlan] = useState<PlanState>("unknown");
   const [check, setCheck] = useState<SubmittedCheck | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [senderError, setSenderError] = useState<string | null>(null);
@@ -149,6 +158,15 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
     if (result.ok) setHistory(result.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
   }, []);
 
+  /**
+   * Ask the server whether this caller may check at all. A failed read leaves `"unknown"`: the
+   * editor stays, and the check route is still the thing that refuses a real submit.
+   */
+  const resolvePlan = useCallback(async () => {
+    const result = await loadAccess();
+    setPlan(result.ok ? (result.canRunCheck ? "active" : "blocked") : "unknown");
+  }, []);
+
   // Resolve the session once on mount, from the SERVER's answer rather than a client token: the
   // history route is 401 for an anonymous caller and 200 for a verified one, so its status is the
   // trustworthy signal (28 Nov 2026). An ambiguous failure keeps the editor; the check route still
@@ -162,11 +180,13 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
         setSession("in");
         setSignedIn(true);
         setHistory(result.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
+        void resolvePlan();
         return;
       }
       if (result.status === 401) {
         setSession("out");
         setSignedIn(false);
+        setPlan("unknown");
         return;
       }
       setSession("in");
@@ -175,7 +195,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [resolvePlan]);
 
   const showInput = useCallback(
     (options: InputOptions = {}) => {
@@ -242,9 +262,11 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
         setBusy(false);
         if (result.status === 401) {
           // The session ended between load and submit: show the gate, keep the typed text.
+          // The session ended between load and submit. The screen redirects to sign-in from the
+          // `out` state; the typed text cannot follow it, and it is deliberately never stored.
           setSession("out");
           setSignedIn(false);
-          showInput({ focus: "alert", formError: SIGN_IN_REQUIRED });
+          setPlan("unknown");
           return;
         }
         showInput({ focus: "alert", formError: CONNECT_FAILED });
@@ -316,6 +338,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       history,
       signedIn,
       session,
+      plan,
       check,
       fieldError,
       senderError,
@@ -350,6 +373,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       formError,
       history,
       signedIn,
+      plan,
       printSummary,
       retryConfig,
       sender,

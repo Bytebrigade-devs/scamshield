@@ -1,6 +1,6 @@
 "use client";
 import { DEMO_MODE } from "@/lib/m2-mode";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CHECK_LIMITS, PLANS, BillingCycle, money, cycleLabel } from "@/lib/plans";
@@ -15,6 +15,14 @@ export default function PricingPage() {
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The checker redirects here when a signed-in account has no active plan (29 Nov 2026); `from`
+  // is read after mount because this page is prerendered and has no server-side query access.
+  const [fromChecker, setFromChecker] = useState(false);
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- the query string only exists in the browser. */
+    setFromChecker(new URLSearchParams(window.location.search).get("from") === "checker");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
   async function startTrial() {
     setBusy(true); setError("");
     try {
@@ -31,6 +39,7 @@ export default function PricingPage() {
       <h1 className="mt-3 text-[28px] font-bold leading-tight sm:text-[36px]">Choose the checking capacity you need</h1>
       <p className="mx-auto mt-3 max-w-2xl text-muted">Every plan includes the same verdict, red flags, explanation and guidance. Plans differ in check limits, never assessment quality.</p>
     </header>
+    {fromChecker && <Alert tone="warning" className="mx-auto mt-6 max-w-2xl">A valid plan or trial is needed to run a check, so the checker sent you here. Start the 7-day trial or choose a plan below, then open the checker again.</Alert>}
     <div role="group" aria-label="Billing cycle" className="mx-auto mt-8 flex w-fit flex-wrap gap-1 rounded-control border border-border-subtle bg-surface p-1">
       {(["monthly", "quarterly", "yearly"] as const).map(c => <Button key={c} variant={cycle === c ? "primary" : "text"} aria-pressed={cycle === c} onClick={() => setCycle(c)}>{cycleLabel[c]}</Button>)}
     </div>

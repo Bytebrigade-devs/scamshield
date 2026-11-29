@@ -121,3 +121,40 @@ export async function loadHistory(signal?: AbortSignal): Promise<HistoryResult> 
     return { ok: false };
   }
 }
+
+export type AccessResult =
+  | { ok: true; canRunCheck: boolean; status: string | null; expiresAt: string | null }
+  | { ok: false; status?: number };
+
+/**
+ * `GET /api/subscription` — the caller's own entitlement decision, so the screen can say "your plan
+ * is not active" *before* a message is written and submitted instead of after the refusal.
+ *
+ * This is the same decision `/api/check` admits on (M2's helper runs on the server for both), so
+ * the screen and the route cannot disagree about whether checks are allowed. Only the boolean and
+ * the two dates are read; nothing here is authoritative on the client, and the route still enforces.
+ */
+export async function loadAccess(signal?: AbortSignal): Promise<AccessResult> {
+  try {
+    const response = await fetch("/api/subscription", {
+      cache: "no-store",
+      headers: await authHeaders(),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) return { ok: false, status: response.status };
+    const body: unknown = await response.json();
+    if (body === null || typeof body !== "object") return { ok: false };
+    const entitlement = (body as Record<string, unknown>).entitlement;
+    if (entitlement === null || typeof entitlement !== "object") return { ok: false };
+    const record = entitlement as Record<string, unknown>;
+    if (typeof record.canRunCheck !== "boolean") return { ok: false };
+    return {
+      ok: true,
+      canRunCheck: record.canRunCheck,
+      status: typeof record.status === "string" ? record.status : null,
+      expiresAt: typeof record.expiresAt === "string" ? record.expiresAt : null,
+    };
+  } catch {
+    return { ok: false };
+  }
+}

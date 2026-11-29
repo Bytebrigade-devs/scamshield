@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  accessGate,
   HISTORY_LIMIT,
   FALLBACK_CAP,
   historyEntryFor,
@@ -198,3 +199,16 @@ test("a no-verdict result gives an action, never a band", () => {
   assert.equal(noVerdictActions("completed", 0), null);
   assert.equal(noVerdictActions("limited", 0), null);
 });
+
+test("access gate: only the server's own answers close the editor", () => {
+  // 28 Nov 2026 — checks need an account. 29 Nov 2026 — an account needs a plan.
+  assert.equal(accessGate("out", "unknown"), "sign-in");
+  assert.equal(accessGate("out", "blocked"), "sign-in", "not signed in outranks no plan: one gate at a time");
+  assert.equal(accessGate("in", "blocked"), "no-plan");
+  assert.equal(accessGate("in", "active"), "editor");
+  // A probe still in flight must never wall a paying user, and the check route refuses a real submit anyway.
+  assert.equal(accessGate("in", "unknown"), "editor");
+  assert.equal(accessGate("unknown", "unknown"), "editor");
+  assert.equal(accessGate("unknown", "blocked"), "editor", "a plan answer without a session answer means nothing");
+});
+
