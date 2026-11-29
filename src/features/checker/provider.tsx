@@ -76,7 +76,14 @@ interface CheckerContextValue {
   showHistory: () => void;
   clearHistory: () => void;
   /** Whether a verified session is present (server history) vs the tab-session list. */
+  /**
+   * Whether the SERVER has identified a caller (29 Nov 2026). Set by either authenticated read —
+   * `/api/history` OR `/api/subscription` — because `/api/history` answers **403** to a signed-in
+   * caller with no readable entitlement, and that must not be mistaken for "signed out".
+   */
   signedIn: boolean;
+  /** Where the visible history list came from — labels only, never an identity claim. */
+  historySource: "server" | "tab";
   /**
    * Sign-in state as the SERVER reports it (28 Nov 2026). `"unknown"` while the probe is in flight,
    * `"out"` only when the server answered 401 — the one state that shows the gate.
@@ -94,6 +101,10 @@ interface CheckerContextValue {
 const CheckerContext = createContext<CheckerContextValue | null>(null);
 
 const CONNECT_FAILED = "We couldn’t reach the checking service or read its response. Your message is still here. Please try again.";
+/** The route's own refusal wording (`ACCESS_BLOCKED_MESSAGE`), not a transport claim. */
+const ACCESS_BLOCKED = "A currently valid plan or trial is required to run a check.";
+/** `usage-unavailable` from the durable gate: the count could not be confirmed, so nothing ran. */
+const USAGE_UNAVAILABLE = "Your plan usage could not be confirmed just now, so this check was not started. Please try again in a moment.";
 export const CONFIG_UNAVAILABLE_MESSAGE = "We couldn’t load the checking service. Try connecting again before submitting your message.";
 
 export function CheckerProvider({ children }: { children: React.ReactNode }) {
@@ -110,6 +121,9 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
   // Signed-in callers read their retained server history; anonymous callers keep the tab-session
   // list. Resolved in an effect so the first client render matches the server render.
   const [signedIn, setSignedIn] = useState(false);
+  // Where the visible list came from. `server` only when `/api/history` actually returned rows, so
+  // the screen never labels a tab-session list as the account's.
+  const [historySource, setHistorySource] = useState<"server" | "tab">("tab");
   // Server-verified session state (28 Nov 2026). A check now requires an account, so the screen
   // must know before offering the editor; `"out"` is set only by a server 401, never guessed.
   const [session, setSession] = useState<SessionState>("unknown");
@@ -155,16 +169,10 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
   /** Replace the displayed list with the signed-in caller's retained server history. */
   const refreshServerHistory = useCallback(async () => {
     const result = await loadHistory();
-    if (result.ok) setHistory(result.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
-  }, []);
-
-  /**
-   * Ask the server whether this caller may check at all. A failed read leaves `"unknown"`: the
-   * editor stays, and the check route is still the thing that refuses a real submit.
-   */
-  const resolvePlan = useCallback(async () => {
-    const result = await loadAccess();
-    setPlan(result.ok ? (result.canRunCheck ? "active" : "blocked") : "unknown");
+    if (result.ok) {
+      setHistory(result.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
+      setHistorySource("server");
+    }
   }, []);
 
   // Resolve the session once on mount, from the SERVER's answer rather than a client token: the
@@ -174,28 +182,36 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const result = await loadHistory();
+      // Both probes at once. `/api/history` alone is not a session signal: it refuses a signed-in
+      // caller who has no active plan with 403 (ACCESS_BLOCKED_MESSAGE), so trusting it made a
+      // logged-in, unplanned user look anonymous — the nav offered "Sign in" and the plan probe
+      // never ran, so the no-plan redirect never fired (reported from production, 29 Nov 2026).
+      const [history, access] = await Promise.all([loadHistory(), loadAccess()]);
       if (cancelled) return;
-      if (result.ok) {
+
+      if (history.ok || access.ok) {
         setSession("in");
         setSignedIn(true);
-        setHistory(result.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
-        void resolvePlan();
+        if (history.ok) {
+          setHistory(history.entries.map(historyEntryFromServer).slice(0, HISTORY_LIMIT));
+          setHistorySource("server");
+        }
+        setPlan(access.ok ? (access.canRunCheck ? "active" : "blocked") : "unknown");
         return;
       }
-      if (result.status === 401) {
-        setSession("out");
-        setSignedIn(false);
-        setPlan("unknown");
-        return;
-      }
-      setSession("in");
+
+      // Only an explicit refusal by BOTH routes means nobody is signed in. Anything else is a
+      // failed read: decide nothing, keep the editor, and let the check route refuse honestly.
+      const refused = history.status === 401 || access.status === 401;
+      setSession(refused ? "out" : "unknown");
       setSignedIn(false);
+      setPlan("unknown");
+      if (refused) setHistorySource("tab");
     })();
     return () => {
       cancelled = true;
     };
-  }, [resolvePlan]);
+  }, []);
 
   const showInput = useCallback(
     (options: InputOptions = {}) => {
@@ -261,12 +277,25 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       if (!result.ok) {
         setBusy(false);
         if (result.status === 401) {
-          // The session ended between load and submit: show the gate, keep the typed text.
           // The session ended between load and submit. The screen redirects to sign-in from the
           // `out` state; the typed text cannot follow it, and it is deliberately never stored.
           setSession("out");
           setSignedIn(false);
           setPlan("unknown");
+          return;
+        }
+        if (result.status === 403) {
+          // `gateRequestAccess` answers 403 for a signed-in caller with no valid plan or trial
+          // (`ACCESS_BLOCKED_MESSAGE`). That is the plan refusal, not a transport failure: drive
+          // the same redirect instead of claiming the service was unreachable (reported live 29 Nov).
+          setPlan("blocked");
+          showInput({ focus: "alert", formError: ACCESS_BLOCKED });
+          return;
+        }
+        if (result.status === 503) {
+          // `usage-unavailable`: the counting layer could not confirm the plan usage, so the check
+          // was refused rather than run uncounted. Say exactly that.
+          showInput({ focus: "alert", formError: USAGE_UNAVAILABLE });
           return;
         }
         showInput({ focus: "alert", formError: CONNECT_FAILED });
@@ -305,6 +334,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       } else {
         const entry = historyEntryFor(payload, submittedText, Date.now());
         setHistory((previous) => writeHistory([entry, ...previous].slice(0, HISTORY_LIMIT)));
+        setHistorySource("tab");
       }
       setCheck(submitted);
       setBusy(false);
@@ -337,6 +367,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       view,
       history,
       signedIn,
+      historySource,
       session,
       plan,
       check,
@@ -373,6 +404,7 @@ export function CheckerProvider({ children }: { children: React.ReactNode }) {
       formError,
       history,
       signedIn,
+      historySource,
       plan,
       printSummary,
       retryConfig,
