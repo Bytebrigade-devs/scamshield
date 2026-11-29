@@ -66,20 +66,18 @@ export default function AdminOverviewPage() {
           <div className="text-xs text-slate-500 mt-1">Guardian plan in this sample</div>
         </div>
 
-        {/* Card 3: Mock revenue (RBAC protected) */}
+        {/* Card 3: Mock revenue */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-sm font-medium text-slate-600">Mock revenue</div>
-          {currentRole === "support" ? (
-            <>
-              <div className="text-xl font-bold text-slate-400 mt-2.5">LKR — (Hidden)</div>
-              <div className="text-xs text-amber-700 mt-1">Role limit: Support admin</div>
-            </>
-          ) : (
-            <>
-              <div className="text-3xl font-bold text-slate-900 mt-2">LKR 39,600</div>
-              <div className="text-xs text-slate-500 mt-1">40 active x LKR 990, simulated</div>
-            </>
-          )}
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium text-slate-600">Mock revenue</div>
+            {currentRole === "support" && (
+              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                View-only
+              </span>
+            )}
+          </div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">LKR 39,600</div>
+          <div className="text-xs text-slate-500 mt-1">40 active (10 Sentinel, 25 Guardian, 5 Aegis), simulated</div>
         </div>
 
         {/* Card 4: Scam checks */}

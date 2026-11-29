@@ -5,7 +5,7 @@
 - **Student Registration / Index:** 245027T
 - **Group:** Byte Brigade
 - **Project:** ScamShield
-- **Evaluation Format:** 20 Minutes Presentation & Live Demonstration + 10 Minutes Q&A
+- **Evaluation Format:** 10–15 Minutes Presentation & Live Demonstration + 5 Minutes Q&A
 
 ---
 
@@ -65,15 +65,15 @@
 
 ---
 
-## 2. Step-by-Step 20-Minute Live Demonstration Script
+## 2. Step-by-Step 10-Minute Live Demonstration Script
 
 ### Step 1: Open the Admin Overview (`/admin`)
 * **What to Show:** The clean, light-mode dashboard.
-* **What to Say:** *"Here is the ScamShield Control Room. At a glance, we monitor 120 signups, 40 active Guardian subscribers generating LKR 39,600 in mock MRR, and 900 scam checks processed. Notice our Product Health card flags 3 provider failures, open support requests, and 2 suspended accounts."*
+* **What to Say:** *"Here is the ScamShield Control Room. At a glance, we monitor 120 signups, 40 active subscribers (10 Sentinel, 25 Guardian, 5 Aegis) generating LKR 39,600 in mock MRR, and 900 scam checks processed. Notice our Product Health card flags 3 provider failures, open support requests, and 2 suspended accounts."*
 
 ### Step 2: Demonstrate Role-Based Access Control (RBAC Simulator)
 * **What to Show:** In the left sidebar, switch the **Role Simulator** from `Super admin` to `Support admin`.
-* **What to Say:** *"Security is enforced at the role level. When I switch to Support admin, revenue is hidden and destructive suspension actions are blocked per FR-M5-10."*
+* **What to Say:** *"Security is enforced at the role level. When I switch to Support admin, revenue transitions to view-only mode and destructive suspension actions are blocked per FR-M5-10."*
 
 ### Step 3: User Management & Account Suspension (`/admin/users`)
 * **What to Show:**
@@ -112,7 +112,7 @@
 * **Answer:** *"Following team specification, we have 3 mock plans: Sentinel (LKR 490), Guardian (LKR 990), and Aegis (LKR 1,990). Module 5 aggregates active subscribers multiplied by their tier price. We simulate realistic subscription lifecycles to demonstrate genuine SaaS billing analytics without touching real credit cards."*
 
 **Q3: How does your audit log work in the database?**
-* **Answer:** *"In our PostgreSQL schema (`docs/m5-schema.sql`), the `audit_logs` table has Row-Level Security policies that explicitly disallow `UPDATE` and `DELETE` queries. It is an append-only ledger where every administrative operation is permanently recorded with timestamp, actor, and IP address."*
+* **Answer:** *"The database schema specification (`docs/m5-schema.sql`) defines append-only Row-Level Security policies that explicitly disallow `UPDATE` and `DELETE` queries, and binds inserts to `auth.uid()` and verified admin roles. In the current frontend milestone, the client-server interaction is simulated with audit state, while the PostgreSQL schema is ready for Supabase deployment."*
 
 **Q4: What is your exact role in Module 6 (Digital Safety Score)?**
 * **Answer:** *"Module 6 is shared across team members, with Suraji acting as coordinator. My contribution as Module 5 owner is to design and build the administrative safety score aggregation dashboard (`/admin/safety-scores`) to monitor user risk cohorts and enforce the non-inflation rule."*

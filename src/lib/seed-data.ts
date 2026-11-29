@@ -1,4 +1,4 @@
-import {
+import type {
   AdminUser,
   AuditLogEntry,
   CohortRow,
@@ -12,7 +12,7 @@ import {
   SupportTicket,
   SystemAlert,
   WeeklyData,
-} from "./types/admin";
+} from "./types/admin.ts";
 
 export const initialOverviewMetrics: OverviewMetrics = {
   totalSignups: 120,

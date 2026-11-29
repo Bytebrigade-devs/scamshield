@@ -4,13 +4,13 @@
 -- Database: Supabase PostgreSQL
 -- =====================================================================
 
--- 1. IMMUTABLE AUDIT LOGS (M5-11)
--- Stores every sensitive administrative action. Immutable by design (append-only).
+-- 1. APPEND-ONLY AUDIT LOGS (M5-11)
+-- Stores every sensitive administrative action. Append-only by design.
 CREATE TABLE IF NOT EXISTS public.audit_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     admin_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     admin_email TEXT NOT NULL,
-    admin_role TEXT NOT NULL CHECK (admin_role IN ('admin', 'support', 'superadmin')),
+    admin_role TEXT NOT NULL CHECK (admin_role IN ('admin', 'support')),
     action TEXT NOT NULL, -- e.g., 'ACCOUNT_SUSPENDED', 'ACCOUNT_REACTIVATED', 'SUPPORT_NOTE_ADDED', 'CSV_METRICS_EXPORT'
     target_user_id UUID,
     target_identifier TEXT NOT NULL, -- email or 'System-Wide'
@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS public.verdict_feedback (
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_verdict_feedback_status ON public.verdict_feedback(status);
+
 -- 4. TELEMETRY & ANALYTICS EVENTS (M5-04, M5-05, M5-08)
 -- Privacy boundary: Zero raw content. No passwords, keys, or raw message texts!
 CREATE TABLE IF NOT EXISTS public.analytics_events (
@@ -79,25 +81,34 @@ ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.verdict_feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
 
--- Only authenticated users with admin/superadmin claim can view audit logs
+-- Helper function for app role claims (extracts role from app_metadata or user_metadata)
+CREATE OR REPLACE FUNCTION public.get_app_role()
+RETURNS TEXT AS $$
+BEGIN
+    RETURN COALESCE(
+        current_setting('request.jwt.claims', true)::jsonb -> 'app_metadata' ->> 'role',
+        current_setting('request.jwt.claims', true)::jsonb -> 'user_metadata' ->> 'role',
+        'none'
+    );
+END;
+$$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
+
+-- 5.1 AUDIT LOG POLICIES (Append-only by verified staff; no updates, no deletes)
 CREATE POLICY "Admins can view audit logs"
     ON public.audit_logs
     FOR SELECT
     TO authenticated
-    USING (
-        (auth.jwt() ->> 'role') IN ('admin', 'superadmin', 'support')
-    );
+    USING (public.get_app_role() IN ('admin', 'support'));
 
--- Only verified admins can insert audit logs (restricted from open WITH CHECK true)
 CREATE POLICY "Admins can append audit logs"
     ON public.audit_logs
     FOR INSERT
     TO authenticated
     WITH CHECK (
-        (auth.jwt() ->> 'role') IN ('admin', 'superadmin', 'support')
+        admin_id = auth.uid()
+        AND public.get_app_role() IN ('admin', 'support')
     );
 
--- Disallow update and delete on audit logs (Enforcing immutability)
 CREATE POLICY "No update on audit logs"
     ON public.audit_logs
     FOR UPDATE
@@ -109,3 +120,68 @@ CREATE POLICY "No delete on audit logs"
     FOR DELETE
     TO authenticated
     USING (false);
+
+-- 5.2 SUPPORT TICKET POLICIES
+CREATE POLICY "Staff can view all support tickets"
+    ON public.support_tickets
+    FOR SELECT
+    TO authenticated
+    USING (
+        user_id = auth.uid()
+        OR public.get_app_role() IN ('admin', 'support')
+    );
+
+CREATE POLICY "Users and staff can insert support tickets"
+    ON public.support_tickets
+    FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        user_id = auth.uid()
+        OR public.get_app_role() IN ('admin', 'support')
+    );
+
+CREATE POLICY "Staff can update support tickets"
+    ON public.support_tickets
+    FOR UPDATE
+    TO authenticated
+    USING (public.get_app_role() IN ('admin', 'support'));
+
+-- 5.3 VERDICT FEEDBACK POLICIES
+CREATE POLICY "Staff and owners can view verdict feedback"
+    ON public.verdict_feedback
+    FOR SELECT
+    TO authenticated
+    USING (
+        user_id = auth.uid()
+        OR public.get_app_role() IN ('admin', 'support')
+    );
+
+CREATE POLICY "Authenticated users can submit verdict feedback"
+    ON public.verdict_feedback
+    FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        user_id = auth.uid()
+        OR public.get_app_role() IN ('admin', 'support')
+    );
+
+CREATE POLICY "Staff can update verdict feedback status"
+    ON public.verdict_feedback
+    FOR UPDATE
+    TO authenticated
+    USING (public.get_app_role() IN ('admin', 'support'));
+
+-- 5.4 ANALYTICS EVENT POLICIES
+CREATE POLICY "Staff can view analytics events"
+    ON public.analytics_events
+    FOR SELECT
+    TO authenticated
+    USING (public.get_app_role() IN ('admin', 'support'));
+
+CREATE POLICY "Clients can record analytics events"
+    ON public.analytics_events
+    FOR INSERT
+    TO anon, authenticated
+    WITH CHECK (
+        user_id IS NULL OR user_id = auth.uid()
+    );

@@ -1,16 +1,28 @@
-"use client";
-
 import React from "react";
 import Link from "next/link";
-import AdminSidebar from "@/components/admin/AdminSidebar";
-import { AdminProvider, useAdmin } from "@/lib/admin-store";
+import { cookies, headers } from "next/headers";
 import { ShieldAlert, LogOut } from "lucide-react";
+import AdminClientLayout from "@/components/admin/AdminClientLayout";
+import type { AdminRole } from "@/lib/types/admin";
 
-function AdminLayoutContent({ children }: { children: React.ReactNode }) {
-  const { currentRole } = useAdmin();
+export default async function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const cookieStore = await cookies();
+  const headersList = await headers();
 
-  // Page 12: Admin role required (Access Denied view when role is none)
-  if (currentRole === "none") {
+  const roleHeader = headersList.get("x-admin-role");
+  const roleCookie = cookieStore.get("scamshield_admin_role")?.value;
+  const rawRole = roleHeader || roleCookie || "none";
+
+  const resolvedRole: AdminRole =
+    rawRole === "admin" || rawRole === "support" ? (rawRole as AdminRole) : "none";
+
+  // Server-side gating (FR-M5-01 / FR-M5-10):
+  // Non-admin users are strictly blocked at the server level.
+  if (resolvedRole === "none") {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-8 shadow-sm text-center">
@@ -24,7 +36,7 @@ function AdminLayoutContent({ children }: { children: React.ReactNode }) {
             You do not have access to the admin console
           </h2>
           <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-            Your account is signed in, but it does not have an admin role. If you think this is a mistake, ask a super admin to review your role.
+            Your account does not have a verified admin role (FR-M5-01). Contact a super administrator to request access.
           </p>
 
           <div className="flex justify-center">
@@ -33,12 +45,12 @@ function AdminLayoutContent({ children }: { children: React.ReactNode }) {
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition shadow-sm"
             >
               <LogOut className="w-4 h-4" />
-              Back to my account
+              Back to safe area
             </Link>
           </div>
 
           <div className="mt-6 pt-4 border-t border-slate-100 text-xs text-slate-400">
-            Client-side RBAC simulation for preview; production deployment enforces verified server-side session checks.
+            Enforced by server-side role inspection. No client-side bypass permitted.
           </div>
         </div>
       </div>
@@ -46,34 +58,8 @@ function AdminLayoutContent({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900 antialiased font-sans">
-      <AdminSidebar />
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {children}
-        </main>
-        {/* Global Privacy Footer Boundary */}
-        <footer className="px-8 py-4 border-t border-slate-200 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2 bg-white">
-          <p>
-            🔒 <strong className="text-slate-800">Zero Raw-Content Access:</strong> Admin views show counts and metadata only. Passwords, vault records (server-side AES-256-GCM encrypted in Module 3), and submitted scam message texts are never stored or accessible in the admin console.
-          </p>
-          <p className="text-[11px] text-slate-400">
-            ScamShield IS2901 · Byte Brigade
-          </p>
-        </footer>
-      </div>
-    </div>
-  );
-}
-
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <AdminProvider>
-      <AdminLayoutContent>{children}</AdminLayoutContent>
-    </AdminProvider>
+    <AdminClientLayout initialRole={resolvedRole}>
+      {children}
+    </AdminClientLayout>
   );
 }

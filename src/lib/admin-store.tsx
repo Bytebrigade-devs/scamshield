@@ -15,7 +15,17 @@ import {
   initialSupportTickets,
   initialSystemAlerts,
   initialUsers,
+  initialSignupsOverTime,
+  initialScamCategories,
+  initialFunnelMetrics,
+  initialReferralPerformance,
 } from "./seed-data";
+import {
+  generateUsersCsv,
+  generateOverviewCsv,
+  generateAnalyticsCsv,
+  generateAuditCsv,
+} from "./csv-export";
 
 interface AdminContextType {
   currentRole: AdminRole;
@@ -38,8 +48,30 @@ interface AdminContextType {
 
 const AdminContext = createContext<AdminContextType | undefined>(undefined);
 
-export function AdminProvider({ children }: { children: React.ReactNode }) {
-  const [currentRole, setCurrentRole] = useState<AdminRole>("admin");
+export function AdminProvider({
+  children,
+  initialRole = "none",
+}: {
+  children: React.ReactNode;
+  initialRole?: AdminRole;
+}) {
+  const [currentRole, setCurrentRoleState] = useState<AdminRole>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("scamshield_m5_role_v3");
+      if (saved === "admin" || saved === "support" || saved === "none") {
+        return saved as AdminRole;
+      }
+    }
+    return initialRole;
+  });
+
+  const setCurrentRole = (role: AdminRole) => {
+    setCurrentRoleState(role);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("scamshield_m5_role_v3", role);
+      document.cookie = `scamshield_admin_role=${role}; path=/; SameSite=Lax`;
+    }
+  };
   const adminName =
     currentRole === "admin"
       ? "Super admin"
@@ -248,28 +280,30 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   };
 
   const exportCsvData = (reportType: string = "Audit_Report") => {
-    let csvContent = "data:text/csv;charset=utf-8,";
+    let content = "";
     if (reportType === "Users") {
-      csvContent += "ID,Name,Email,Plan,Status,ChecksCount,VaultCount,Renewal\n";
-      users.forEach((u) => {
-        csvContent += `"${u.id}","${u.name}","${u.email}","${u.plan}","${u.status}",${u.checksCount},${u.vaultCount},"${u.renewal}"\n`;
-      });
+      content = generateUsersCsv(users);
+    } else if (reportType === "Overview") {
+      content = generateOverviewCsv(metrics, initialSignupsOverTime);
+    } else if (reportType === "Analytics") {
+      content = generateAnalyticsCsv(initialScamCategories, initialFunnelMetrics, initialReferralPerformance);
     } else {
-      csvContent += "Time,Admin,Action,Target,Result,Reason\n";
-      auditLogs.forEach((l) => {
-        csvContent += `"${l.time}","${l.admin}","${l.action}","${l.target}","${l.result}","${l.reason}"\n`;
-      });
+      content = generateAuditCsv(auditLogs);
     }
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `ScamShield_${reportType}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (typeof window !== "undefined") {
+      const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `ScamShield_${reportType}_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
 
-    logAudit("Exported CSV", `${reportType} report`, "Success", "-");
+    logAudit("Exported CSV", `${reportType} report`, "Success", `Downloaded ${reportType} CSV export`);
   };
 
   const resetToDefaults = () => {

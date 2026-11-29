@@ -11,7 +11,8 @@ export default function AdminRolesPage() {
     { name: "Suspend accounts", support: "Not allowed", super: "Allowed" }, // FR-M5-10
     { name: "Reactivate accounts", support: "Allowed", super: "Allowed" },
     { name: "Reply to support requests", support: "Allowed", super: "Allowed" },
-    { name: "View mock revenue", support: "Not allowed", super: "Allowed" },
+    { name: "View mock revenue", support: "Allowed (View-only)", super: "Allowed" },
+    { name: "Modify billing rates or pricing models", support: "Not allowed", super: "Allowed" },
     { name: "Change admin roles", support: "Not allowed", super: "Allowed" },
     { name: "See vault passwords, secret notes or checked messages", support: "Never", super: "Never" },
   ];
@@ -52,7 +53,7 @@ export default function AdminRolesPage() {
             <h2 className="text-base font-bold text-slate-900">Support admin</h2>
           </div>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            Can view users and answer support requests. Cannot suspend accounts, view revenue, or change roles (FR-M5-10).
+            Can view users, mock revenue (view-only), and answer support requests. Cannot suspend accounts, edit pricing, or change roles (FR-M5-10).
           </p>
         </div>
       </div>

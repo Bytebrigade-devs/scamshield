@@ -108,7 +108,7 @@ export default function AdminUsersPage() {
       <div className="bg-teal-50/60 border border-teal-200 rounded-xl p-4 flex items-start gap-3">
         <ShieldCheck className="w-5 h-5 text-teal-700 flex-shrink-0 mt-0.5" />
         <p className="text-sm text-teal-900">
-          <strong>Role limits (FR-M5-10):</strong> Support admins can view users and answer tickets, but cannot suspend accounts, see revenue, or change roles. Every action is written to the audit log.
+          <strong>Role limits (FR-M5-10):</strong> Support admins can view users, revenue figures (view-only), and answer tickets, but cannot suspend accounts, edit pricing, or change roles. Every action is written to the audit log.
         </p>
       </div>
 

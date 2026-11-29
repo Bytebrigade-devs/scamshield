@@ -15,7 +15,6 @@ flowchart LR
     subgraph Actors
         Admin["Administrator<br/>(Full Access)"]
         Support["Support Agent<br/>(Restricted Access)"]
-        Analyst["Security Analyst<br/>(Read-Only)"]
     end
 
     subgraph ScamShield_Module5["Module 5: Admin & Operations System Boundary"]
@@ -49,12 +48,6 @@ flowchart LR
     Support --> UC6
     Support --> UC9
 
-    %% Analyst Connections
-    Analyst --> UC1
-    Analyst --> UC2
-    Analyst --> UC3
-    Analyst --> UC7
-    Analyst --> UC10
 ```
 
 ---
@@ -131,10 +124,10 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
-    ADMIN_USERS {
+    AUTH_USERS {
         uuid id PK
         string email
-        string role "admin | support"
+        string app_metadata_role "admin | support"
     }
 
     USERS_VIEW {

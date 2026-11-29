@@ -57,15 +57,14 @@ Module 5 serves as **"The Control Room"** of the ScamShield digital safety platf
   * Allow authorized administrators to suspend or reactivate accounts with a mandatory written justification.
 * **FR-M5-11: Audit Trail**
   * Automatically log administrative actions (timestamp, administrator name, action, target user, detailed reason, IP address).
-* **FR-M5-12: Support Inbox & AI Verdict Feedback**
-  * Centralize user support inquiries with status management (*Open*, *In Progress*, *Resolved*).
-  * Provide a dedicated interface (`/admin/support-inbox`) to review customer-reported disputes on scam verdicts (false positives / false negatives) without exposing raw user content.
+* **FR-M5-12: Support Inbox & Ticket Management**
+  * Centralize user support inquiries across categories (*Billing*, *Account*, *Login*, *Checker*) with priority and status management (*Open*, *In Progress*, *Resolved*) and reply threads.
 * **FR-M5-13: Module 6 Safety Score Cohort Monitoring**
   * Provide an administrative aggregation view (`/admin/safety-scores`) computing average digital safety scores, distribution brackets (Poor, Moderate, Good, Excellent), and risk breakdown across user cohorts.
 * **FR-M5-14: Combined Platform Health Overview**
   * Surface an operational health dashboard (`/admin/monitoring`) summarizing cross-module availability, simulated service latency, rate-limiting pressure, and critical incident alerts.
-* **FR-M5-15: Synthetic Seed Dataset Generator**
-  * Provide an interactive and regenerable synthetic dataset generator allowing administrators to seed realistic mock users, tickets, scam telemetry, and audit events for demonstration and testing without risking user privacy.
+* **FR-M5-15: Synthetic Seed Fixture Dataset**
+  * Provide a structured synthetic dataset (120 signups, 40 active subscribers across 3 tiers, mock tickets, threat telemetry, audit records) with in-memory reset capability for evaluator demonstration and test reproducibility without exposing private user data.
 
 
 ---
