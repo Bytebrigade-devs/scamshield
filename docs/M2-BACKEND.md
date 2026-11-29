@@ -70,7 +70,7 @@ M4 must enforce usage limits atomically and call the server entitlement helper f
 
 ## Validation
 
-Run pnpm test:subscription, pnpm test:recovery, pnpm test:profile, pnpm test:usage, pnpm test:m2, pnpm typecheck, and pnpm build. Local tests use mocked Supabase responses; they do not establish live database permissions, email delivery or payment processing. Two checks are deliberately outside CI because they need a live project: `pnpm check:resend [address]` (sender configuration) and `pnpm verify:otp-expiry` (the real expiry window, which takes longer than the window itself).
+Run pnpm test:subscription, pnpm test:recovery, pnpm test:profile, pnpm test:usage, pnpm test:profile-rls, pnpm test:m2, pnpm typecheck, and pnpm build. Local tests use mocked Supabase responses; they do not establish live database permissions, email delivery or payment processing. Two checks are deliberately outside CI because they need a live project: `pnpm check:resend [address]` (sender configuration) and `pnpm verify:otp-expiry` (the real expiry window, which takes longer than the window itself). A third, `pnpm check:profile-rls`, needs two real accounts: it signs both in over the REST API and performs the `public.profiles` observation — A reads only A's row, B reads only B's, B cannot read A's by id, B inserting a row for A is refused (42501), and the anon key reads nothing — then prints a pass/fail line each and can write a JSON record with `--out`. Its expectations are covered offline by `pnpm test:profile-rls`, which runs in CI.
 
 Auth integration follows the Supabase API: https://supabase.com/docs/reference/javascript/auth-getuser and https://supabase.com/docs/guides/auth/passwords.
 
