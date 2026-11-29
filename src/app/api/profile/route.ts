@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanProfileName } from "@/lib/auth-profile";
 import { verifiedUser } from "@/lib/subscription-server";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,18 @@ type ProfileRow = {
   last_name: string | null;
   created_at: string | null;
 };
+
+function toProfile(row: ProfileRow) {
+  const firstName = row.first_name ?? "";
+  const lastName = row.last_name ?? "";
+  return {
+    userId: row.user_id,
+    firstName,
+    lastName,
+    displayName: [firstName, lastName].filter(Boolean).join(" "),
+    createdAt: row.created_at,
+  };
+}
 
 /**
  * `GET /api/profile` — the signed-in caller's own `public.profiles` row.
@@ -55,17 +68,58 @@ export async function GET(request: Request) {
   if (!data) return response({ profile: null });
   if (data.user_id !== auth.user.id) return unavailable();
 
-  const firstName = data.first_name ?? "";
-  const lastName = data.last_name ?? "";
-  return response({
-    profile: {
-      userId: data.user_id,
-      firstName,
-      lastName,
-      displayName: [firstName, lastName].filter(Boolean).join(" "),
-      createdAt: data.created_at,
-    },
-  });
+  return response({ profile: toProfile(data) });
+}
+
+/**
+ * `PATCH /api/profile` — the caller renames themselves.
+ *
+ * This is the one write on the account page a person owns. It runs with the caller's own token, so
+ * `profiles_own_update` (`using (user_id = auth.uid())`) is the thing that decides whether the write is allowed —
+ * the `.eq("user_id", auth.user.id)` below is the subject, not the security boundary.
+ *
+ * `upsert` rather than `update`: an account that never supplied a name has **no row** (ensure-profile writes nothing
+ * for it), and "I typed my name" should create the row instead of failing with "not found". The insert half is
+ * governed by `profiles_own_insert`, whose `with check` is the same predicate.
+ *
+ * Names are cleaned the same way ensure-profile cleans them (`cleanProfileName`: control/zero-width stripped,
+ * whitespace collapsed, capped at 100, trimmed) so this route cannot store a value the table's own checks reject.
+ * Both fields blank is refused — that would replace a name with nothing and leave a meaningless row.
+ */
+export async function PATCH(request: Request) {
+  let auth: Awaited<ReturnType<typeof verifiedUser>>;
+  try {
+    auth = await verifiedUser(request);
+  } catch {
+    return response({ error: "Account service is not configured on this server." }, 503);
+  }
+  if (!auth) return response({ error: "Sign in required." }, 401);
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return response({ error: "Send the name fields as JSON." }, 400);
+  }
+
+  const fields = (body ?? {}) as Record<string, unknown>;
+  const firstName = cleanProfileName(fields.firstName);
+  const lastName = cleanProfileName(fields.lastName);
+  if (firstName.length === 0 && lastName.length === 0) {
+    return response({ error: "Enter a first or last name." }, 400);
+  }
+
+  const { data, error } = await auth.db
+    .from("profiles")
+    .upsert({ user_id: auth.user.id, first_name: firstName, last_name: lastName }, { onConflict: "user_id" })
+    .select("user_id, first_name, last_name, created_at")
+    .maybeSingle<ProfileRow>();
+
+  if (error || !data || data.user_id !== auth.user.id) {
+    return response({ error: "Your name could not be saved. Try again." }, 502);
+  }
+
+  return response({ profile: toProfile(data) });
 }
 
 export function POST() {

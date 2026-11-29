@@ -8,8 +8,11 @@ import { Subscription, PLANS, cycleLabel } from "@/lib/plans";
 import { evaluateEntitlement } from "@/lib/entitlement";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Alert, Card } from "@/components/ui/Card";
+import { Field } from "@/components/ui/Field";
 import { DEMO_MODE } from "@/lib/m2-mode";
-import { Profile, profileRequest } from "@/lib/profile-client";
+import { Profile, profileRequest, updateProfileName } from "@/lib/profile-client";
+import { Usage, usageRequest } from "@/lib/usage-client";
+import type { WindowUsage } from "@/lib/usage-read";
 import { getSupabase } from "@/lib/supabase";
 
 type Entitlement = ReturnType<typeof evaluateEntitlement>;
@@ -24,6 +27,13 @@ export default function SubscriptionPage() {
   const [email, setEmail] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState("");
+  const [editingName, setEditingName] = useState(false);
+  const [firstNameDraft, setFirstNameDraft] = useState("");
+  const [lastNameDraft, setLastNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usageError, setUsageError] = useState("");
   const [nowMs, setNowMs] = useState(0);
   const load = useCallback(async () => {
     setError("");
@@ -44,6 +54,9 @@ export default function SubscriptionPage() {
         // reason this page exists, so the profile is reported on its own.
         try { setProfile((await profileRequest()).profile); setProfileError(""); }
         catch (e) { setProfile(null); setProfileError(e instanceof Error ? e.message : "Your details are unavailable."); }
+        // Same rule for the counters: the entitlement card stays usable even if the usage read fails.
+        try { setUsage((await usageRequest()).usage); setUsageError(""); }
+        catch (e) { setUsage(null); setUsageError(e instanceof Error ? e.message : "Your check usage is unavailable."); }
       }
     }
     catch (e) { setError(e instanceof Error ? e.message : "Subscription unavailable."); setAccess(null); setSub(null); setEmail(""); }
@@ -65,6 +78,18 @@ export default function SubscriptionPage() {
     const timer = setTimeout(() => void load(), Math.min(Math.max(delay + 100, 100), 2147483647));
     return () => clearTimeout(timer);
   }, [access, load]);
+  async function saveName() {
+    setSavingName(true); setNameError("");
+    try {
+      const saved = await updateProfileName(firstNameDraft, lastNameDraft);
+      setProfile(saved.profile); setEditingName(false);
+    } catch (e) { setNameError(e instanceof Error ? e.message : "Your name could not be saved."); }
+    finally { setSavingName(false); }
+  }
+  function startEditName() {
+    setFirstNameDraft(profile?.firstName ?? "") ; setLastNameDraft(profile?.lastName ?? "");
+    setNameError(""); setEditingName(true);
+  }
   async function cancel() {
     setBusy(true); setError("");
     try { await subscriptionRequest("DELETE"); setConfirmCancel(false); setInfo("Cancellation saved. Existing access continues until its expiry."); await load(); }
@@ -92,11 +117,23 @@ export default function SubscriptionPage() {
     {info && <Alert tone="success" className="mt-4">{info}</Alert>}
     {!DEMO_MODE && !error && <Card className="mt-6">
       <h2 className="text-xl font-semibold">Your details</h2>
-      {profileError
-        ? <Alert tone="danger" className="mt-4">{profileError}</Alert>
-        : profile?.displayName
-          ? <><p className="mt-3 text-lg font-medium">{profile.displayName}</p><p className="mt-1 text-sm text-muted">Read from your account profile{profile.createdAt ? ` · saved ${fmt(profile.createdAt)}` : ""}.</p></>
-          : <p className="mt-2 text-sm text-muted">No name is saved for this account yet. It is added the next time you log in.</p>}
+      {profileError ? <Alert tone="danger" className="mt-4">{profileError}</Alert>
+        : editingName
+          ? <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
+              <Field label="First name" value={firstNameDraft} maxLength={100} autoComplete="given-name" onChange={(event) => setFirstNameDraft(event.target.value)} />
+              <Field label="Last name" value={lastNameDraft} maxLength={100} autoComplete="family-name" onChange={(event) => setLastNameDraft(event.target.value)} />
+              {nameError && <Alert tone="danger">{nameError}</Alert>}
+              <div className="flex flex-wrap gap-3">
+                <Button type="submit" loading={savingName} loadingLabel="Saving…">Save name</Button>
+                <Button variant="text" disabled={savingName} onClick={() => setEditingName(false)}>Cancel</Button>
+              </div>
+            </form>
+          : <>
+              {profile?.displayName
+                ? <><p className="mt-3 text-lg font-medium">{profile.displayName}</p><p className="mt-1 text-sm text-muted">Read from your account profile{profile.createdAt ? ` · saved ${fmt(profile.createdAt)}` : ""}.</p></>
+                : <p className="mt-2 text-sm text-muted">No name is saved for this account yet. Add one here, or it is taken from your signup details on your next login.</p>}
+              <Button variant="secondary" className="mt-4" onClick={startEditName}>{profile?.displayName ? "Edit name" : "Add your name"}</Button>
+            </>}
     </Card>}
     {!error && !sub && <Card className="mt-6"><h2 className="text-xl font-semibold">Choose how to get started</h2><p className="mt-2 text-muted">Start your one-time trial or select a mock subscription.</p><Link href="/pricing" className={buttonClass({ className: "mt-4" })}>Choose a plan</Link></Card>}
     {sub && <Card className="mt-6">
@@ -118,6 +155,20 @@ export default function SubscriptionPage() {
             {", up to "}{access.limits.dailyChecks} per day.
             {access.limits.trialTotalChecks === null && " Your monthly allowance starts with your first check."}
           </p>
+          {usageError
+            ? <p className="mt-2 text-sm text-muted">{usageError}</p>
+            : usage?.available === false
+              ? <p className="mt-2 text-sm text-muted">Used and remaining checks are unavailable right now.</p>
+              : usage?.available
+                ? <>
+                    <dl className="mt-3 divide-y divide-border-subtle">
+                      <Row label="Today" value={usedLine(usage.daily)} />
+                      <Row label={usage.allowance.kind === "monthly" ? "This month" : "This trial"} value={usedLine(usage.allowance.usage)} />
+                      {usage.allowance.usage.resetsAt && <Row label="Allowance resets" value={fmt(usage.allowance.usage.resetsAt)} />}
+                    </dl>
+                    {usage.daily.resetsAt && <p className="mt-2 text-sm text-muted">The daily count resets at {fmt(usage.daily.resetsAt)}.</p>}
+                  </>
+                : null}
         </section>
       )}
       {DEMO_MODE && access?.limits && <div className="mt-5"><div className="flex flex-wrap justify-between gap-2 text-sm"><span>{sub.billing_cycle ? "Monthly usage" : "Trial usage"} (dummy data)</span><span className="tabular">{sub.billing_cycle ? 17 : 3} / {access.limits.monthlyChecks} checks</span></div><div role="progressbar" aria-label="Demo checks used" aria-valuemin={0} aria-valuemax={access.limits.monthlyChecks} aria-valuenow={sub.billing_cycle ? 17 : 3} className="mt-2 h-2 overflow-hidden rounded-full bg-primary-subtle"><div className="h-full rounded-full bg-primary" style={{ width: `${100 * (sub.billing_cycle ? 17 : 3) / access.limits.monthlyChecks}%` }}/></div><p className="mt-2 text-sm text-muted">2 of {access.limits.dailyChecks} daily checks used. Sample counters for presentation.</p></div>}
@@ -133,3 +184,8 @@ export default function SubscriptionPage() {
   </main>;
 }
 function Row({ label, value }: { label: string; value: string }) { return <div className="flex flex-wrap justify-between gap-2 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="tabular font-medium">{value}</dd></div>; }
+/** One window's counters, in the words the gate uses: completed, in flight, and what is left. */
+function usedLine(usage: WindowUsage): string {
+  if (usage.limit === null) return `${usage.used} used`;
+  return `${usage.used} of ${usage.limit} used · ${usage.remaining ?? 0} left${usage.inProgress > 0 ? ` · ${usage.inProgress} in progress` : ""}`;
+}

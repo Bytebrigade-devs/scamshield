@@ -15,6 +15,7 @@
     "test:m2": "node --experimental-strip-types --test tests/otp.test.ts",
     "test:recovery": "node scripts/test-recovery.cjs",
     "test:profile": "node scripts/test-profile.cjs",
+    "test:usage": "node scripts/test-usage.cjs",
     "check:resend": "node scripts/check-resend.cjs",
     "verify:otp-expiry": "node scripts/check-otp-expiry.cjs"
   },

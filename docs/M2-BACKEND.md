@@ -19,7 +19,14 @@ The saved team design uses Next.js App Router, TypeScript and Supabase Auth/Post
      It is read with the **anon key plus the caller's token** (never the service role, which would bypass the policy),
      and the query deliberately applies **no `user_id` filter**: `profiles_own_select` is what scopes the rows, so a
      broken policy shows up as a refusal instead of being hidden by a where-clause. Zero rows is `200
-     {"profile":null}`; more than one row or another user's row is a 502.
+     {"profile":null}`; more than one row or another user's row is a 502. `PATCH /api/profile` is the one write the
+     account page owns: it cleans the names the way ensure-profile does, refuses both-blank, upserts (an account with
+     no row gets one), and answers 502 if the row comes back for a different user.
+   - **Check counts.** `/account/subscription` also reports the numbers the gate already keeps: today's usage against
+     the daily cap, and the trial or monthly window, with what is left. The values are read back from
+     `checker_quota_buckets` by `GET /api/usage` (durable store only — the in-memory store is per process, so it
+     answers `available:false` rather than a number that means nothing). A window that has ended reads as zero, and
+     a check in flight is subtracted from what is left, because that is how admission decides.
    - `/forgot-password` posts to M2's `POST /api/auth/recovery-code` first (Resend, or the development outbox); when that answers 502 or 503 it falls back to Supabase's `resetPasswordForEmail`. The code is generated with the service-role admin API (`generateLink({ type: "recovery" })` → `email_otp`), so it does not depend on the Supabase project's SMTP settings. The code step then calls `verifyOtp({ type: "recovery" })`, and the session that returns is what lets `/reset-password` set the new password. That screen still accepts a `PASSWORD_RECOVERY` link session, so a link-based recovery email keeps working too.
    - `node scripts/check-resend.cjs [address]` verifies the sender without printing the key: it lists the verified domains, then optionally sends one test mail.
    - `node scripts/check-otp-expiry.cjs [--quick]` proves the live window: it creates throwaway accounts, verifies a fresh code, then (without `--quick`) waits the window out and asserts the same call is refused. It prints no codes, tokens or links, and it is the check that tells you `AUTH_OTP_EXPIRY_SECONDS` and the project setting agree.
@@ -48,6 +55,8 @@ All requests use Authorization: Bearer <Supabase access token>. The server verif
 | POST /api/subscription | Mock purchase: plan, billingCycle, scenario; optional paymentMethod/promoCode |
 | DELETE /api/subscription | Cancel while preserving access until expiry |
 | GET /api/profile | The caller's own `public.profiles` row (name), read through RLS with their own token |
+| PATCH /api/profile | Rename the caller's own profile row, cleaned; both fields blank is refused |
+| GET /api/usage | The caller's own check counters (today, and the trial/monthly window) from M4's durable gate |
 
 The server role performs writes; authenticated clients can only read their own subscription through RLS. Errors fail closed. Responses are not cached. A valid paid entitlement cannot currently change plan; the UI hides that demo-only action in backend mode. Cancelled plans expire at the same timestamp; there is no automatic renewal.
 
@@ -61,7 +70,7 @@ M4 must enforce usage limits atomically and call the server entitlement helper f
 
 ## Validation
 
-Run pnpm test:subscription, pnpm test:recovery, pnpm test:profile, pnpm test:m2, pnpm typecheck, and pnpm build. Local tests use mocked Supabase responses; they do not establish live database permissions, email delivery or payment processing. Two checks are deliberately outside CI because they need a live project: `pnpm check:resend [address]` (sender configuration) and `pnpm verify:otp-expiry` (the real expiry window, which takes longer than the window itself).
+Run pnpm test:subscription, pnpm test:recovery, pnpm test:profile, pnpm test:usage, pnpm test:m2, pnpm typecheck, and pnpm build. Local tests use mocked Supabase responses; they do not establish live database permissions, email delivery or payment processing. Two checks are deliberately outside CI because they need a live project: `pnpm check:resend [address]` (sender configuration) and `pnpm verify:otp-expiry` (the real expiry window, which takes longer than the window itself).
 
 Auth integration follows the Supabase API: https://supabase.com/docs/reference/javascript/auth-getuser and https://supabase.com/docs/guides/auth/passwords.
 

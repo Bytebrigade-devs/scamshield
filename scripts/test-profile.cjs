@@ -24,6 +24,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 // The real M2 modules, so the test exercises the actual client construction rather than a stand-in for it.
 const plans = load('src/lib/plans.ts');
 const entitlement = load('src/lib/entitlement.ts', { './plans': plans });
+const profileLib = load('src/lib/auth-profile.ts');
 
 const ORPHAN = { user_id: 'user-1', first_name: 'Ada', last_name: 'Lovelace', created_at: '2026-11-28T23:39:50.382474+00:00' };
 
@@ -33,6 +34,7 @@ function harness(options = {}) {
     user = { id: 'user-1' },
     getUserFails = false,
     result = { data: ORPHAN, error: null },
+    writeResult,
     url = 'https://example.test',
     anonKey = 'anon-key',
   } = options;
@@ -40,6 +42,8 @@ function harness(options = {}) {
   const clients = [];
   const reads = [];
   const filters = [];
+  const writes = [];
+  const writeAnswer = () => writeResult ?? { data: ORPHAN, error: null };
   const subServer = load('src/lib/subscription-server.ts', {
     '@supabase/supabase-js': {
       createClient: (clientUrl, clientKey, clientOptions) => {
@@ -65,6 +69,17 @@ function harness(options = {}) {
               };
               return query;
             },
+            upsert: (row, opts) => {
+              writes.push({ table, row, opts });
+              return {
+                select: columns => ({
+                  maybeSingle: async () => {
+                    reads.push({ table, columns, write: true });
+                    return writeAnswer();
+                  },
+                }),
+              };
+            },
           }),
         };
       },
@@ -76,12 +91,15 @@ function harness(options = {}) {
   const routes = load('src/app/api/profile/route.ts', {
     'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
     '@/lib/subscription-server': subServer,
+    '@/lib/auth-profile': profileLib,
   });
 
-  const get = (bearer = token) =>
-    routes.GET({ headers: { get: name => (name.toLowerCase() === 'authorization' ? (bearer ? `Bearer ${bearer}` : null) : null) } });
+  const headers = (bearer) => ({ get: name => (name.toLowerCase() === 'authorization' ? (bearer ? `Bearer ${bearer}` : null) : null) });
+  const get = (bearer = token) => routes.GET({ headers: headers(bearer) });
+  const patch = (body, bearer = token) =>
+    routes.PATCH({ headers: headers(bearer), json: async () => { if (body === BAD_JSON) throw new Error('unexpected end of JSON'); return body; } });
 
-  return { routes, get, clients, reads, filters };
+  return { routes, get, patch, clients, reads, filters, writes };
 }
 
 test('profile read: the caller sees their own row, read with the anon key and their own token', async () => {
@@ -181,4 +199,65 @@ test('profile read: POST is 405 — this route reads and nothing else', () => {
   const result = api.routes.POST();
   assert.equal(result.status, 405);
   assert.equal(api.reads.length, 0);
+});
+
+// ---- rename: PATCH /api/profile ----
+
+const BAD_JSON = Symbol('bad-json');
+
+test('profile rename: the caller\'s own row is written with cleaned values and read back', async () => {
+  const CRLF = String.fromCharCode(13, 10);
+  const ZWSP = String.fromCharCode(0x200b);
+  const api = harness({ writeResult: { data: { ...ORPHAN, first_name: 'Sahan', last_name: 'Vishwa' }, error: null } });
+  const result = await api.patch({ firstName: `  Sahan${CRLF} `, lastName: `Vish${ZWSP}wa` });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.profile.displayName, 'Sahan Vishwa');
+  assert.equal(api.writes.length, 1);
+  assert.deepEqual(plain(api.writes[0].row), { user_id: 'user-1', first_name: 'Sahan', last_name: 'Vishwa' });
+  assert.deepEqual(plain(api.writes[0].opts), { onConflict: 'user_id' }, 'an account with no row gets one, an existing row is updated');
+});
+
+test('profile rename: the uuid written is the verified token\'s, never a body field', async () => {
+  const api = harness();
+  await api.patch({ firstName: 'Mallory', lastName: 'X', userId: 'user-2', user_id: 'user-2' });
+  assert.equal(api.writes[0].row.user_id, 'user-1', 'a caller cannot address another account');
+});
+
+test('profile rename: a whole-blank name is refused before any write', async () => {
+  const api = harness();
+  const result = await api.patch({ firstName: '   ', lastName: '' });
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /first or last name/);
+  assert.equal(api.writes.length, 0);
+});
+
+test('profile rename: a body that is not JSON is 400, not a crash', async () => {
+  const api = harness();
+  const result = await api.patch(BAD_JSON);
+  assert.equal(result.status, 400);
+  assert.equal(api.writes.length, 0);
+});
+
+test('profile rename: no token is 401 and writes nothing', async () => {
+  const api = harness();
+  const result = await api.patch({ firstName: 'Ada', lastName: 'Lovelace' }, null);
+  assert.equal(result.status, 401);
+  assert.equal(api.clients.length, 0);
+  assert.equal(api.writes.length, 0);
+});
+
+test('profile rename: a refused write is 502 and the caller is told plainly', async () => {
+  const api = harness({ writeResult: { data: null, error: { code: '42501', message: 'permission denied for table profiles' } } });
+  const result = await api.patch({ firstName: 'Ada', lastName: 'Lovelace' });
+  assert.equal(result.status, 502);
+  assert.match(result.body.error, /could not be saved/);
+});
+
+test('profile rename: a row that comes back for another user is refused, and its name is not returned', async () => {
+  const other = { ...ORPHAN, user_id: 'user-2', first_name: 'Grace', last_name: 'Hopper' };
+  const api = harness({ writeResult: { data: other, error: null } });
+  const result = await api.patch({ firstName: 'Ada', lastName: 'Lovelace' });
+  assert.equal(result.status, 502);
+  assert.equal(JSON.stringify(result.body).includes('Grace'), false);
 });

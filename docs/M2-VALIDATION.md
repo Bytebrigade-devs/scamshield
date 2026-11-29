@@ -29,6 +29,31 @@ subscription **35/35**, M2 OTP **6/6**, vault **6/6**, checker 13 tests (12 pass
 - **Recorded gap:** the applied `public.profiles` DDL (columns, defaults, the two policies) exists only in the
   project, not in `docs/m2-schema.sql`. It must be written down before the table is recreated anywhere.
 
+### Added the same round — rename and real check counts
+
+The page can now do two things it could not do when the read path landed: **rename the account** and **show how many
+checks are used and left**.
+
+- **`PATCH /api/profile`** runs with the caller's own token, so `profiles_own_update` is the boundary; names are
+  cleaned exactly as ensure-profile cleans them (control/zero-width stripped, whitespace collapsed, capped at 100),
+  both-blank is refused **before** any write, and a row that returns for a different user is a 502. It `upsert`s,
+  because an account with no row (no name ever supplied) should get one rather than fail with "not found".
+- **`GET /api/usage`** reads M4's own counters — `checker_quota_buckets.completedCount` / `reservedCount` — keyed by
+  the **verified session's uuid**, with the ceiling from the same entitlement decision `/api/check` uses. The page
+  renders "3 of 15 used · 12 left" for today and for the trial or monthly window. Three honest states instead of a
+  guess: `available:false` when `M4_DURABLE_STORE` is not selecting the durable store (an in-memory counter is a
+  number that means nothing across instances), **0** for a window that has already ended, and **502 with no totals**
+  when the count cannot be read.
+- **Not built, deliberately:** payment history (`subscription_payments` is a draft whose applied state is unrecorded —
+  UI against an unverified table would show an empty or broken box), past checks on the account page (the checker's
+  history screen and `/api/history` already own that read), and password change (the recovery flow is the supported
+  path today).
+
+Verification for the round: `pnpm test:profile` **18/18** (11 read + 7 rename), new `pnpm test:usage` **15/15**
+(9 arithmetic + 6 route), recovery **48/48**, subscription **35/35**, m2 **6/6**, vault **6/6**, checker **13/13**,
+M4 library **680/680**, `tsc` 0, `eslint` 0, production build clean with **20 routes** (`/api/usage` dynamic).
+`docs/M2-VALIDATION.md` records what remains unproven: the browser render and the two-account RLS observation.
+
 ## Resend hardening and full local pass — 28 November 2026
 
 Scope: `POST /api/auth/confirmation-link` no longer trusts its `resend: true` body flag. Supabase's
