@@ -3,6 +3,36 @@
 **Published:** 18 November 2026 (workspace sync; **mounted** the same day by PR #39) · **Scope:** the M4 checker's serving layer and browser assets, now inside `src/lib/scam-checker/ui/`, plus the live `/checker` page and API routes.
 **Not in scope:** no real entitlement (demo rules-only mode), no live provider call, no deployment, no accuracy claim.
 
+## Access messages — 29 November 2026
+
+A visitor who is **not signed in**, or who is **signed in without an active plan**, is not shown the checker at all:
+they are sent to sign-in or to the plans page, and those pages say why. This replaces an in-page card that explained
+the refusal but still left the checker on screen.
+
+| Situation | Signal | Where they land |
+|---|---|---|
+| Not signed in | `GET /api/history` → **401** | `/login?next=%2Fchecker&from=checker` — "Welcome back" plus *"Sign in to use the scam checker. Nothing you type is sent anywhere until a check is submitted."*; after signing in they return to `/checker` |
+| Signed in, no active plan or trial | `GET /api/subscription` → `entitlement.canRunCheck === false` | `/pricing?from=checker` — the plans page with *"A valid plan or trial is needed to run a check, so the checker sent you here."* |
+| Probe in flight, or its read failed | `unknown` | The editor — a probe never bounces a paying user, and `POST /api/check` still refuses a real submit |
+
+Rules that keep the redirect honest:
+
+- **Only server answers gate.** The session comes from `GET /api/history`'s 401; the plan comes from
+  `GET /api/subscription`, which returns the same entitlement decision `/api/check` admits on — so the screen and the
+  route cannot disagree.
+- **Client-side, because the session is client-side.** Supabase keeps its token in browser storage, so the server
+  rendering `/checker` cannot know whether a caller is signed in. The refusal is still the server's decision, taken
+  from two server answers; only the navigation happens in the browser.
+- **No dead ends.** The redirect renders a labelled link beside it, so a failed client navigation still has a way
+  forward, and the checker's editor never reaches the DOM for a refused visitor.
+- **`/checker` is now an accepted `next`** for sign-in (`checkoutReturnPath`), so the return trip works. Nothing else
+  is accepted — `next` cannot become an open redirect, and the model tests pin that.
+- **Nothing is carried across.** Message text is never stored, so a redirect cannot take a typed draft with it; the
+  submit-time `401` therefore sends a mid-check session expiry to sign-in rather than pretending the text survived.
+
+The decision itself is the pure `accessGate(session, plan)` in `src/features/checker/model.ts`, and the navigation
+lives in `redirecting.tsx` / `screens.tsx`.
+
 ## Current state — 24 November 2026 (supersedes the serving details below)
 
 `/checker` is now a **React page**, not a Route Handler: `src/app/checker/page.tsx` + `src/app/checker/layout.tsx` + `src/features/checker/**`, on Next.js 16 App Router / React 19. The screen imports the pure view models from `ui/public/*.js` (`assessment`, `evidence`, `guidance`, `summary`, `render-safe`, plus `linkWarningModel`, `feedbackModel`, `reviewedSource`, `aiFailureMessage`) and `ui/public/styles.css`; it does not load any script from `/checker/*`.

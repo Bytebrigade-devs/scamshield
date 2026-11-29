@@ -39,9 +39,25 @@ async function stubCheck(page: import("@playwright/test").Page) {
   );
 }
 
-/** Signed in + a stubbed verdict, for every test that needs the editor or the result screen. */
+/** A plan the screen must not wall: the same `canRunCheck` a real entitled caller gets. */
+async function stubActivePlan(page: import("@playwright/test").Page) {
+  await page.route("**/api/subscription", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        subscription: null,
+        mocked: false,
+        entitlement: { canRunCheck: true, status: "active", planId: "guardian", expiresAt: "2027-01-01T00:00:00.000Z", limits: null },
+      }),
+    }),
+  );
+}
+
+/** Signed in + a plan + a stubbed verdict, for every test that needs the editor or the result screen. */
 async function enterAsSignedIn(page: import("@playwright/test").Page) {
   await stubSession(page);
+  await stubActivePlan(page);
   await stubCheck(page);
 }
 
@@ -56,16 +72,19 @@ const submitButton = (page: import("@playwright/test").Page) =>
 const nav = (page: import("@playwright/test").Page) =>
   page.getByRole("navigation", { name: "Scam checker" });
 
-test("an anonymous visitor gets the sign-in gate, not the editor", async ({ page }) => {
+test("an anonymous visitor is sent to sign-in, and the checker is never shown", async ({ page }) => {
+  // 29 Nov 2026 (owner instruction): a visitor without a session must not see the checker at all —
+  // they go to the login page, which says why and brings them back afterwards.
   // No stubs: `/api/history` answers 401 in the real app, which is how the screen learns there is
   // no session. `POST /api/check` would also refuse, so no text is even offered for typing.
   await page.goto("/checker");
 
-  await expect(view(page).getByRole("heading", { name: "Sign in to check a message", exact: true })).toBeVisible();
-  await expect(view(page).getByRole("region", { name: "Sign in required" })).toBeVisible();
-  await expect(view(page).getByRole("link", { name: "Sign in or create an account" })).toHaveAttribute("href", "/login");
-  await expect(view(page).getByLabel("Message to check", { exact: true })).toHaveCount(0);
-  await expect(submitButton(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/login\?next=%2Fchecker&from=checker$/);
+  await expect(page.getByRole("heading", { name: "Welcome back", exact: true })).toBeVisible();
+  await expect(page.getByText("Sign in to use the scam checker.")).toBeVisible();
+  // The checker's editor never reached the DOM, on the way out or here.
+  await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check message" })).toHaveCount(0);
 });
 
 test("input screen renders and the submit button stays disabled until there is text", async ({ page }) => {
@@ -87,10 +106,9 @@ test("the shared app navigation reaches the checker at /checker", async ({ page 
   await page.goto("/vault");
   const appNav = page.getByRole("navigation", { name: "Application navigation" });
   await appNav.getByRole("link", { name: "Scam checker" }).click();
-  await expect(page).toHaveURL(/\/checker$/);
-  // No session stub here, so the checker resolves the server's 401 and shows the sign-in gate. That
-  // is deterministic since 28 Nov 2026; asserting the input heading instead raced the probe.
-  await expect(view(page).getByRole("heading", { name: "Sign in to check a message", exact: true })).toBeVisible();
+  // No session stub here, so the checker resolves the server's 401 and redirects to sign-in
+  // (29 Nov 2026). Deterministic: the 401 always wins the race against nothing else.
+  await expect(page).toHaveURL(/\/login\?next=%2Fchecker&from=checker$/);
 });
 
 test("the character counter tracks the message and blocks an over-long one", async ({ page }) => {
@@ -240,6 +258,39 @@ test("a blocked access offers the trial, and a plain input error does not", asyn
   await submitButton(page).click();
   await expect(view(page).getByRole("alert")).toContainText("Paste a message before checking.");
   await expect(view(page).getByRole("link", { name: "Start your 7-day trial or choose a plan" })).toHaveCount(0);
+});
+
+test("a signed-in caller with no active plan is sent to the plans page, not shown the checker", async ({ page }) => {
+  // 29 Nov 2026: the checker asks M2's own entitlement decision (`GET /api/subscription`), which is the
+  // same function `/api/check` admits on — so a user with no plan is sent to the plans page up front.
+  await stubSession(page);
+  await page.route("**/api/subscription", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        subscription: null,
+        mocked: false,
+        entitlement: { canRunCheck: false, status: "cancelled", planId: "sentinel", expiresAt: "2026-11-20T06:30:00.000Z", limits: null },
+      }),
+    }),
+  );
+
+  await page.goto("/checker");
+  await expect(page).toHaveURL(/\/pricing\?from=checker$/);
+  await expect(page.getByRole("heading", { name: "Choose the checking capacity you need", exact: true })).toBeVisible();
+  await expect(page.getByText("A valid plan or trial is needed to run a check")).toBeVisible();
+  // A refusal must never look like a verdict, and the checker is not shown at all.
+  await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check message" })).toHaveCount(0);
+});
+
+test("a caller who starts a plan is allowed back into the checker", async ({ page }) => {
+  // The same account, once entitled, gets the editor: the refusal is about the plan, not the person.
+  await enterAsSignedIn(page);
+  await page.goto("/checker");
+  await expect(view(page).getByRole("heading", { name: "Check a suspicious message", exact: true })).toBeVisible();
+  await expect(view(page).getByLabel("Message to check", { exact: true })).toBeVisible();
 });
 
 test("the checker has no horizontal overflow on a phone", async ({ page }) => {

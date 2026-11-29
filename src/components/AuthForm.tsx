@@ -32,7 +32,7 @@ import { Field } from "@/components/ui/Field";
 import { Alert, Card } from "@/components/ui/Card";
 import { ShieldIcon } from "@/components/ui/icons";
 
-export default function AuthForm({ mode, next = null }: { mode: "signup" | "login"; next?: string | null }) {
+export default function AuthForm({ mode, next = null, fromChecker = false }: { mode: "signup" | "login"; next?: string | null; fromChecker?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -224,6 +224,13 @@ export default function AuthForm({ mode, next = null }: { mode: "signup" | "logi
         <p className="mt-1 text-muted">
           {isSignup ? "Start protecting your digital life in a minute." : "Log in to manage your plan."}
         </p>
+        {/* The checker sends a visitor here and returns them afterwards (29 Nov 2026), so this page
+            says why they arrived: the checker needs an account, and nothing is checked without one. */}
+        {fromChecker && !isSignup && (
+          <p className="mt-2 text-sm text-muted">
+            Sign in to use the scam checker. Nothing you type is sent anywhere until a check is submitted.
+          </p>
+        )}
         {DEMO_MODE && <p className="mt-3 text-sm text-muted">Frontend demo: use any email and a dummy password. Nothing is authenticated or sent to a server.</p>}
         <form onSubmit={submit} className="mt-6 space-y-4">
           {isSignup && <>

@@ -12,7 +12,7 @@ function load(file, dependencies = {}, environment = {}) {
   const exports = {};
   vm.runInNewContext(js, {
     exports, require: name => dependencies[name],
-    Date, Object, Number, Math, Error, JSON, RegExp, Array, Promise, String, Boolean,
+    Date, Object, Number, Math, Error, JSON, RegExp, Array, Promise, String, Boolean, URLSearchParams,
     ...environment,
   });
   return exports;
@@ -27,6 +27,9 @@ const templateLib = load('src/lib/auth-email-templates.ts');
 const signupLib = load('src/lib/auth-signup.ts');
 // Pure profile-ensure helper (no env, no network).
 const profileLib = load('src/lib/auth-profile.ts');
+// Return-path policy: what a `next` parameter may point at (no env, no network).
+const plansLib = load('src/lib/plans.ts');
+const checkoutPathLib = load('src/lib/checkout-path.ts', { './plans': plansLib });
 // Values created inside the VM carry a different prototype, so structural assertions are
 // normalised through JSON first; otherwise deepEqual rejects identical shapes.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -829,4 +832,14 @@ test('signup route: the development outbox carries the link and says so', async 
   assert.equal(api.files.length, 1);
   assert.match(api.files[0].file, /^\.dev-outbox[\\/]confirm-/);
   assert.ok(JSON.parse(api.files[0].contents).text.includes('verify?type=signup'));
+});
+
+test('sign-in returns to the checker, and `next` can never become an open redirect', () => {
+  // 29 Nov 2026: the checker sends an anonymous visitor to /login?next=%2Fchecker, so `/checker` is
+  // an accepted return path — and only that. Checkout keeps its previous, validated shape.
+  assert.equal(checkoutPathLib.checkoutReturnPath('/checker'), '/checker');
+  assert.equal(checkoutPathLib.checkoutReturnPath('/checkout?plan=guardian&cycle=monthly'), '/checkout?plan=guardian&cycle=monthly');
+  for (const hostile of ['/evil', '//evil.example', 'https://evil.example', '/checker#x', '/checker?x=1', '/checkout?plan=nope&cycle=monthly', ['/checker'], undefined]) {
+    assert.equal(checkoutPathLib.checkoutReturnPath(hostile), null, 'refused: ' + JSON.stringify(hostile));
+  }
 });

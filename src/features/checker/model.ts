@@ -273,3 +273,25 @@ export function isAnalysedOutcome(outcome: CheckOutcome | undefined): outcome is
     hasOwn(MODE_LABELS, outcome.analysisMode)
   );
 }
+
+/**
+ * Which screen the checker shows, given what the SERVER has said.
+ *
+ * Checks require an account (28 Nov 2026) and a valid plan or trial (the boundary's own admission
+ * rule). Both used to be learned the hard way — by submitting a message and reading the refusal —
+ * so the screen now asks first:
+ *   - `session` comes from `GET /api/history`, whose 401 is the only trustworthy "not signed in";
+ *   - `plan` comes from `GET /api/subscription`, the same entitlement decision `/api/check` uses.
+ *
+ * A probe still in flight (`unknown`) never gates: blocking on a not-yet-known answer would flash a
+ * false wall at a signed-in user with an active plan, and the route refuses a real submit anyway.
+ */
+export type SessionState = "unknown" | "in" | "out";
+export type PlanState = "unknown" | "active" | "blocked";
+export type AccessGate = "sign-in" | "no-plan" | "editor";
+
+export function accessGate(session: SessionState, plan: PlanState): AccessGate {
+  if (session === "out") return "sign-in";
+  if (session === "in" && plan === "blocked") return "no-plan";
+  return "editor";
+}

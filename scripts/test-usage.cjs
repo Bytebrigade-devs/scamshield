@@ -20,7 +20,9 @@ function load(file, dependencies = {}, environment = {}) {
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const usageRead = load('src/lib/usage-read.ts');
-const NOW = Date.UTC(2026, 10, 29, 10, 30, 0);
+// The route reads the real clock, so the fixtures are anchored to it rather than to a fixed date:
+// a hard-coded "now" silently becomes a stale window once the wall clock passes it (caught 29 Nov).
+const NOW = Date.now();
 
 function bucket(overrides = {}) {
   return {

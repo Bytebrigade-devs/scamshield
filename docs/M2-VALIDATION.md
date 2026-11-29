@@ -28,6 +28,10 @@ subscription **35/35**, M2 OTP **6/6**, vault **6/6**, checker 13 tests (12 pass
   `user_id` insert refused by `profiles_own_insert` — is the next live action, and it needs two logins.
 - **Recorded gap:** the applied `public.profiles` DDL (columns, defaults, the two policies) exists only in the
   project, not in `docs/m2-schema.sql`. It must be written down before the table is recreated anywhere.
+- **`/checker` joins the `next` allowlist** (29 Nov 2026): the scam checker sends an anonymous visitor to
+  `/login?next=%2Fchecker&from=checker` and returns them afterwards, so `checkoutReturnPath` accepts exactly that path
+  in addition to its validated checkout shape. Everything else still resolves to `null`, and `pnpm test:recovery`
+  pins the refusals (`/evil`, `//evil.example`, absolute URLs, a fragment, a query).
 
 ### Added the same round — rename and real check counts
 
