@@ -1,5 +1,59 @@
 # M2 local validation
 
+## Profile read path — 29 November 2026
+
+The `public.profiles` row written at signup and by `POST /api/auth/ensure-profile` now has a reader:
+`GET /api/profile` returns the signed-in caller's own row, and `/account/subscription` shows the name above
+the subscription card. Nothing else changed — no schema, no entitlement, no billing behaviour.
+
+- **Read through RLS, not the service role.** The client is built by `verifiedUser` from the anon key plus
+the caller's own bearer token, so PostgREST evaluates `profiles_own_select` as `authenticated`. A test pins
+the anon key and the `Authorization` header so a future refactor cannot quietly reach for the service role.
+- **No `user_id` filter in the query.** A where-clause would scope the rows in the application and hide a
+broken or missing policy; without one the policy decides, and the returned `user_id` is compared to the
+token's user. One matching row is shown, zero rows answers `200 {"profile":null}` (the page says no name is
+saved yet), and more than one row (`PGRST116`) or another user's row answers **502** rather than showing a
+name it cannot vouch for.
+- **Failures stay honest.** No or invalid token → 401, storage error → 502, unconfigured server → 503 before
+any lookup, non-GET → 405. A profile failure is reported on its own card and does not take the entitlement
+read down with it.
+
+Verification on this branch (`main` = `4e465ea`): new `pnpm test:profile` **11/11**; recovery **48/48**,
+subscription **35/35**, M2 OTP **6/6**, vault **6/6**, checker 13 tests (12 pass, 1 pre-existing skip), M4 library
+**680/680**; `tsc` 0, `eslint` 0, production build clean with `/api/profile` listed as dynamic (19 routes).
+
+- **Not proven here:** that a browser renders the card, and that two real accounts cannot see each other's
+  row. The route's wrong-row and multi-row branches are asserted with fakes; the `profiles_own_select` policy
+  is still declared, not observed. The two-account check — own row visible, the other invisible, a foreign
+  `user_id` insert refused by `profiles_own_insert` — is the next live action, and it needs two logins.
+- **Recorded gap:** the applied `public.profiles` DDL (columns, defaults, the two policies) exists only in the
+  project, not in `docs/m2-schema.sql`. It must be written down before the table is recreated anywhere.
+
+### Added the same round — rename and real check counts
+
+The page can now do two things it could not do when the read path landed: **rename the account** and **show how many
+checks are used and left**.
+
+- **`PATCH /api/profile`** runs with the caller's own token, so `profiles_own_update` is the boundary; names are
+  cleaned exactly as ensure-profile cleans them (control/zero-width stripped, whitespace collapsed, capped at 100),
+  both-blank is refused **before** any write, and a row that returns for a different user is a 502. It `upsert`s,
+  because an account with no row (no name ever supplied) should get one rather than fail with "not found".
+- **`GET /api/usage`** reads M4's own counters — `checker_quota_buckets.completedCount` / `reservedCount` — keyed by
+  the **verified session's uuid**, with the ceiling from the same entitlement decision `/api/check` uses. The page
+  renders "3 of 15 used · 12 left" for today and for the trial or monthly window. Three honest states instead of a
+  guess: `available:false` when `M4_DURABLE_STORE` is not selecting the durable store (an in-memory counter is a
+  number that means nothing across instances), **0** for a window that has already ended, and **502 with no totals**
+  when the count cannot be read.
+- **Not built, deliberately:** payment history (`subscription_payments` is a draft whose applied state is unrecorded —
+  UI against an unverified table would show an empty or broken box), past checks on the account page (the checker's
+  history screen and `/api/history` already own that read), and password change (the recovery flow is the supported
+  path today).
+
+Verification for the round: `pnpm test:profile` **18/18** (11 read + 7 rename), new `pnpm test:usage` **15/15**
+(9 arithmetic + 6 route), recovery **48/48**, subscription **35/35**, m2 **6/6**, vault **6/6**, checker **13/13**,
+M4 library **680/680**, `tsc` 0, `eslint` 0, production build clean with **20 routes** (`/api/usage` dynamic).
+`docs/M2-VALIDATION.md` records what remains unproven: the browser render and the two-account RLS observation.
+
 ## Resend hardening and full local pass — 28 November 2026
 
 Scope: `POST /api/auth/confirmation-link` no longer trusts its `resend: true` body flag. Supabase's
