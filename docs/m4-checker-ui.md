@@ -5,14 +5,18 @@
 
 ## Access messages — 29 November 2026
 
-A visitor who is **not signed in**, or who is **signed in without an active plan**, is not shown the checker at all:
-they are sent to sign-in or to the plans page, and those pages say why. This replaces an in-page card that explained
-the refusal but still left the checker on screen.
+A visitor who is **not signed in**, or who is **signed in without an active plan**, never gets the checker's editor.
+The two cases behave differently, by owner instruction (29 November 2026):
+
+- **no session** → a **redirect** to the login page, which says why and returns them here afterwards;
+- **signed in, no active plan** → a **message with a button**, not an automatic jump. Nothing moves under the user;
+  the button (`Choose a plan or start the 7-day trial`) goes to the plans page, with a second link to the account page
+  for the plan's dates and remaining checks.
 
 | Situation | Signal | Where they land |
 |---|---|---|
 | Not signed in | `GET /api/history` → **401** | `/login?next=%2Fchecker&from=checker` — "Welcome back" plus *"Sign in to use the scam checker. Nothing you type is sent anywhere until a check is submitted."*; after signing in they return to `/checker` |
-| Signed in, no active plan or trial | `GET /api/subscription` → `entitlement.canRunCheck === false` | `/pricing?from=checker` — the plans page with *"A valid plan or trial is needed to run a check, so the checker sent you here."* |
+| Signed in, no active plan or trial | `GET /api/subscription` → `entitlement.canRunCheck === false` | stays on `/checker`: **"Your plan is not active"** → *"A plan or trial is needed"* → button to `/pricing?from=checker`, link to `/account/subscription` |
 | Probe in flight, or its read failed | `unknown` | The editor — a probe never bounces a paying user, and `POST /api/check` still refuses a real submit |
 
 Rules that keep the redirect honest:
@@ -38,8 +42,8 @@ Rules that keep the redirect honest:
 - **Nothing is carried across.** Message text is never stored, so a redirect cannot take a typed draft with it; the
   submit-time `401` therefore sends a mid-check session expiry to sign-in rather than pretending the text survived.
 
-The decision itself is the pure `accessGate(session, plan)` in `src/features/checker/model.ts`, and the navigation
-lives in `redirecting.tsx` / `screens.tsx`.
+The decision itself is the pure `accessGate(session, plan)` in `src/features/checker/model.ts`; the sign-in redirect
+lives in `redirecting.tsx`, the plan message in `plan-required.tsx`, and the two target URLs in `links.ts`.
 
 ## Current state — 24 November 2026 (supersedes the serving details below)
 
