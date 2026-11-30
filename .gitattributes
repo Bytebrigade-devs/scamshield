@@ -11,3 +11,6 @@ public/fonts/*.woff2 -text
 
 # Draft SQL for the steward's review: byte-identical to the owner workspace drafts.
 supabase/drafts/** -text
+
+# CODEOWNERS must reach GitHub with LF endings; CRLF breaks owner parsing.
+/.github/CODEOWNERS -text
