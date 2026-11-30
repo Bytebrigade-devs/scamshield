@@ -64,6 +64,8 @@ jobs:
         run: pnpm test:profile
       - name: Usage read tests
         run: pnpm test:usage
+      - name: RLS probe expectations (offline)
+        run: pnpm test:profile-rls
       - name: Build
         run: pnpm build
       - name: Vault model test
