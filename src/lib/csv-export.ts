@@ -62,7 +62,7 @@ export function generateOverviewCsv(
   const metricRows = [
     ["Metric", "Value", "Context"],
     ["Total Registered Signups", metrics.totalSignups, `+${metrics.signupsGrowthPct}% vs prev period`],
-    ["Active Paid Subscribers", metrics.activeGuardianSubs, "Active across Sentinel, Guardian, Aegis"],
+    ["Active Paid Subscribers", metrics.activePaidSubscribers, "Active across Sentinel, Guardian, Aegis"],
     ["Mock Monthly Recurring Revenue (LKR)", metrics.mockRevenueLKR, `+${metrics.revenueGrowthPct}% growth (simulated)`],
     ["AI Scam Checks Processed", metrics.scamChecks, "Canonical X-13 telemetry"],
     ["Open Support Tickets", metrics.openSupportCount, "Needs staff attention"],

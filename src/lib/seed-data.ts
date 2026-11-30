@@ -17,8 +17,11 @@ import type {
 export const initialOverviewMetrics: OverviewMetrics = {
   totalSignups: 120,
   signupsGrowthPct: 14,
-  activeGuardianSubs: 40,
-  activeGuardianGrowth: 6,
+  // 40 active paid subscriptions: 25 Guardian (990) + 10 Sentinel (490) + 5 Aegis (1,990).
+  // mockRevenueLKR is the monthly sum of exactly that mix (39,600) — the same figure the
+  // 20 October interim report records. Change one and the other must be recomputed.
+  activePaidSubscribers: 40,
+  activePaidGrowth: 6,
   mockRevenueLKR: 39600,
   revenueGrowthPct: 9,
   scamChecks: 900,
@@ -39,7 +42,9 @@ export const initialSignupsOverTime = [
 ];
 
 export const initialSignupsByStatus: PlanMixData[] = [
-  { plan: "Guardian", count: 40, color: "#0F766E" }, // Active
+  // Status mix over the 120 synthetic signups. The 40 active accounts split by plan as
+  // 25 Guardian / 10 Sentinel / 5 Aegis — that is the mix mockRevenueLKR is built from.
+  { plan: "Active", count: 40, color: "#0F766E" },
   { plan: "Trialing", count: 35, color: "#0D9488" },
   { plan: "Cancelled", count: 15, color: "#475569" },
   { plan: "Not subscribed", count: 30, color: "#94A3B8" },

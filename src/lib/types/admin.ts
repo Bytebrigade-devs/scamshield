@@ -22,8 +22,8 @@ export interface AdminUser {
 export interface OverviewMetrics {
   totalSignups: number;
   signupsGrowthPct: number;
-  activeGuardianSubs: number;
-  activeGuardianGrowth: number;
+  activePaidSubscribers: number;
+  activePaidGrowth: number;
   mockRevenueLKR: number;
   revenueGrowthPct: number;
   scamChecks: number;
@@ -41,7 +41,7 @@ export interface WeeklyData {
 }
 
 export interface PlanMixData {
-  plan: PlanTier | "Trialing" | "Cancelled" | "Not subscribed";
+  plan: PlanTier | "Active" | "Trialing" | "Cancelled" | "Not subscribed";
   count: number;
   color: string;
 }

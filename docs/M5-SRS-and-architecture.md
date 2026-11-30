@@ -29,7 +29,7 @@ Module 5 serves as **"The Control Room"** of the ScamShield digital safety platf
   * Access shall be gated by role claims (`admin`, `support`). Unauthenticated or standard users attempting access shall be displayed an access-denied barrier.
 * **FR-M5-10: Role-Based Access Control (RBAC)**
   * *Super Admin Role:* Full privileges (user suspension, account reactivation, support replies, CSV data export).
-  * *Support Admin Role:* Read access to user profiles and support tickets; ability to reply to tickets and reactivate resolved accounts. Destructive moderation (account suspension), role modification, and revenue views are strictly disabled.
+  * *Support Admin Role:* Read access to user profiles and support tickets; ability to reply to tickets and reactivate resolved accounts. Destructive moderation (account suspension), role modification, and pricing changes are strictly disabled; revenue is visible as a read-only figure.
 
 ### Section B: Business & Growth Intelligence
 * **FR-M5-02: User Registration & Status Tracking**
@@ -64,7 +64,11 @@ Module 5 serves as **"The Control Room"** of the ScamShield digital safety platf
 * **FR-M5-14: Combined Platform Health Overview**
   * Surface an operational health dashboard (`/admin/monitoring`) summarizing cross-module availability, simulated service latency, rate-limiting pressure, and critical incident alerts.
 * **FR-M5-15: Synthetic Seed Fixture Dataset**
-  * Provide a structured synthetic dataset (120 signups, 40 active subscribers across 3 tiers, mock tickets, threat telemetry, audit records) with in-memory reset capability for evaluator demonstration and test reproducibility without exposing private user data.
+  * Provide a structured synthetic dataset (120 signups, 40 active paid subscribers — 25 Guardian, 10 Sentinel, 5 Aegis — giving the LKR 39,600 mock MRR, plus mock tickets, threat telemetry and audit records) with in-memory reset capability for evaluator demonstration and test reproducibility without exposing private user data.
+
+### Note on committed design artifacts
+
+`m5-designs/*.svg` are the approved dark-palette design mockups, kept as reference for the evaluated screens. The implemented console is light-default (`bg-[#F8FAFC]`, white surfaces, slate borders); where the two differ, the implementation is what runs and what the screenshots in the report show.
 
 
 ---

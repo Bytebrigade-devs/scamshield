@@ -63,7 +63,7 @@ export default function AdminOverviewPage() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Active subscribers</div>
           <div className="text-3xl font-bold text-slate-900 mt-2">40</div>
-          <div className="text-xs text-slate-500 mt-1">Guardian plan in this sample</div>
+          <div className="text-xs text-slate-500 mt-1">Across Guardian (25), Sentinel (10) and Aegis (5), simulated</div>
         </div>
 
         {/* Card 3: Mock revenue */}
@@ -77,7 +77,7 @@ export default function AdminOverviewPage() {
             )}
           </div>
           <div className="text-3xl font-bold text-slate-900 mt-2">LKR 39,600</div>
-          <div className="text-xs text-slate-500 mt-1">40 active (10 Sentinel, 25 Guardian, 5 Aegis), simulated</div>
+          <div className="text-xs text-slate-500 mt-1">25 × 990 + 10 × 490 + 5 × 1,990, simulated</div>
         </div>
 
         {/* Card 4: Scam checks */}
