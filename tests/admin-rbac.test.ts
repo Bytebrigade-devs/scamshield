@@ -1,34 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { AdminRole } from "../src/lib/types/admin.ts";
+import {
+  resolveAdminRole,
+  canAccessAdminArea,
+  canSuspendAccount,
+  canViewRevenue,
+  canModifyPricingOrRoles,
+} from "../src/lib/admin/rbac.ts";
 
 /**
- * Pure authorization evaluation matching the server-side middleware and layout policy.
- * (FR-M5-01 / FR-M5-10)
+ * Authorization rules (FR-M5-01 / FR-M5-10), imported from the same module
+ * the middleware and admin layout use. Middleware behaviour itself is
+ * covered by scripts/test-admin-middleware.cjs.
  */
-export function resolveAdminRole(rawRole: string | null | undefined): AdminRole {
-  if (!rawRole) return "none";
-  const normalized = String(rawRole).trim().toLowerCase();
-  if (normalized === "admin") return "admin";
-  if (normalized === "support") return "support";
-  return "none";
-}
-
-export function canAccessAdminArea(role: AdminRole): boolean {
-  return role === "admin" || role === "support";
-}
-
-export function canSuspendAccount(role: AdminRole): boolean {
-  return role === "admin";
-}
-
-export function canViewRevenue(role: AdminRole): boolean {
-  return role === "admin" || role === "support";
-}
-
-export function canModifyPricingOrRoles(role: AdminRole): boolean {
-  return role === "admin";
-}
 
 test("Negative RBAC test: missing or empty role denies access", () => {
   assert.equal(resolveAdminRole(undefined), "none");

@@ -1,8 +1,9 @@
 import React from "react";
 import Link from "next/link";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { ShieldAlert, LogOut } from "lucide-react";
 import AdminClientLayout from "@/components/admin/AdminClientLayout";
+import { resolveAdminRole, canAccessAdminArea } from "@/lib/admin/rbac";
 import type { AdminRole } from "@/lib/types/admin";
 
 export default async function AdminLayout({
@@ -10,19 +11,15 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
+  // Read verified header set by middleware after validating Supabase session
+  // Client cookies are not trusted or used to determine admin role.
   const headersList = await headers();
-
-  const roleHeader = headersList.get("x-admin-role");
-  const roleCookie = cookieStore.get("scamshield_admin_role")?.value;
-  const rawRole = roleHeader || roleCookie || "none";
-
-  const resolvedRole: AdminRole =
-    rawRole === "admin" || rawRole === "support" ? (rawRole as AdminRole) : "none";
+  const rawRole = headersList.get("x-admin-role");
+  const resolvedRole: AdminRole = resolveAdminRole(rawRole);
 
   // Server-side gating (FR-M5-01 / FR-M5-10):
   // Non-admin users are strictly blocked at the server level.
-  if (resolvedRole === "none") {
+  if (!canAccessAdminArea(resolvedRole)) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-8 shadow-sm text-center">

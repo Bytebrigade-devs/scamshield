@@ -10,6 +10,8 @@ import type {
 /**
  * Escapes any value for RFC-4180 compliant CSV output.
  * Wraps values in double quotes and escapes existing double quotes with `""`.
+ * Null/undefined are exported as a quoted empty field (`""`), deliberately
+ * indistinguishable from an empty string: consumers read "no value" either way.
  */
 export function escapeCsvField(val: unknown): string {
   if (val === null || val === undefined) return '""';

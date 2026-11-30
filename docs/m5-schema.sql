@@ -81,13 +81,12 @@ ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.verdict_feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
 
--- Helper function for app role claims (extracts role from app_metadata or user_metadata)
+-- Helper function for app role claims (extracts role strictly from verified app_metadata only)
 CREATE OR REPLACE FUNCTION public.get_app_role()
 RETURNS TEXT AS $$
 BEGIN
     RETURN COALESCE(
         current_setting('request.jwt.claims', true)::jsonb -> 'app_metadata' ->> 'role',
-        current_setting('request.jwt.claims', true)::jsonb -> 'user_metadata' ->> 'role',
         'none'
     );
 END;

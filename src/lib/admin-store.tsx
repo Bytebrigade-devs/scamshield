@@ -69,7 +69,7 @@ export function AdminProvider({
     setCurrentRoleState(role);
     if (typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_role_v3", role);
-      document.cookie = `scamshield_admin_role=${role}; path=/; SameSite=Lax`;
+      // NOTE: No document.cookie write for admin role — role is strictly verified via Supabase server-side session.
     }
   };
   const adminName =
