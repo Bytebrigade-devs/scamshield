@@ -2,6 +2,11 @@
 -- ScamShield — Module 5: Database Schema & Operations Contract
 -- Owner: Vishmi Himaya (@Vish-Himaya) · IS2901 Software Development Project
 -- Database: Supabase PostgreSQL
+-- Status: DRAFTED, NOT APPLIED. This file records the intended contract; no table,
+-- policy or function below has been executed against the project database. The
+-- policies are therefore *declared*, not *observed* — the two-account live check
+-- is `pnpm check:profile-rls` for `profiles` only, and no equivalent exists yet
+-- for the M5 tables. Read the RLS section as the design, not as evidence.
 -- =====================================================================
 
 -- 1. APPEND-ONLY AUDIT LOGS (M5-11)
