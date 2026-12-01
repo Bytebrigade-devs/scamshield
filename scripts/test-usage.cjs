@@ -20,6 +20,7 @@ function load(file, dependencies = {}, environment = {}) {
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const usageRead = load('src/lib/usage-read.ts');
+const allowanceWindow = load('src/lib/scam-checker/boundary/allowance-window.ts');
 // The route reads the real clock, so the fixtures are anchored to it rather than to a fixed date:
 // a hard-coded "now" silently becomes a stale window once the wall clock passes it (caught 29 Nov).
 const NOW = Date.now();
@@ -136,6 +137,7 @@ function harness(options = {}) {
           persistence: {
             ...selection.persistence,
             quota: {
+              ...selection.persistence.quota,
               latestBucket: async (key) => { asked.push({ ...key }); return selection.persistence.quota.latestBucket(key); },
             },
           },
@@ -146,6 +148,7 @@ function harness(options = {}) {
     'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
     '@/lib/subscription-server': { getSubscriptionContext: async () => context },
     '@/lib/usage-read': usageRead,
+    '@/lib/scam-checker/boundary/allowance-window': allowanceWindow,
     '../feedback-support': { selection: fakeSelection },
   });
 
@@ -203,4 +206,69 @@ test('usage route: a counting failure is 502 with no totals in the body', async 
 test('usage route: POST is 405', () => {
   const { routes } = harness();
   assert.equal(routes.POST().status, 405);
+});
+
+// ---- anchored plan month (owner instruction, 1 Dec 2026) ----
+
+test('usage route: an anchored plan reads the bucket for ITS window, not the newest monthly row', async () => {
+  const now = new Date(NOW);
+  const anchor = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 5, 13, 58);
+  const windowEnd = allowanceWindow.addMonthsClamped(anchor, 1);
+  const calls = [];
+  const quotas = {
+    latestBucket: async ({ periodKind }) => {
+      calls.push(['latestBucket', periodKind]);
+      return periodKind === 'daily' ? bucket({ limitCount: 40 }) : bucket({ periodKind, completedCount: 99, limitCount: 600 });
+    },
+    getBucket: async (key) => {
+      calls.push(['getBucket', key.periodKind, key.periodStart]);
+      return bucket({ periodKind: 'monthly', periodStart: anchor, periodEnd: windowEnd, completedCount: 4, limitCount: 600 });
+    },
+  };
+  const { routes } = harness({
+    context: {
+      kind: 'verified',
+      user: { id: 'user-1' },
+      subscription: { started_at: new Date(anchor).toISOString() },
+      entitlement: { limits: { ...LIMITS, monthlyChecks: 600, dailyChecks: 40 } },
+    },
+    selection: { mode: 'durable', persistence: { quota: quotas } },
+  });
+
+  const result = await routes.GET();
+  const usage = result.body.usage;
+  assert.equal(usage.allowance.kind, 'monthly');
+  assert.equal(usage.allowance.usage.used, 4, "the anchored window has its own counter");
+  assert.equal(usage.allowance.usage.resetsAt, new Date(windowEnd).toISOString(), 'the reset date is the anchor date next month');
+  assert.deepEqual(calls.filter(call => call[0] === 'getBucket'), [['getBucket', 'monthly', anchor]]);
+  assert.equal(calls.some(call => call[0] === 'latestBucket' && call[1] === 'monthly'), false,
+    'a stale calendar-month bucket must never be read for an anchored plan');
+});
+
+test('usage route: an anchored plan with no bucket yet still shows the reset date', async () => {
+  const now = new Date(NOW);
+  const anchor = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 5, 13, 58);
+  const windowEnd = allowanceWindow.addMonthsClamped(anchor, 1);
+  const { routes } = harness({
+    context: {
+      kind: 'verified',
+      user: { id: 'user-1' },
+      subscription: { started_at: new Date(anchor).toISOString() },
+      entitlement: { limits: { ...LIMITS, monthlyChecks: 600, dailyChecks: 40 } },
+    },
+    selection: {
+      mode: 'durable',
+      persistence: {
+        quota: {
+          latestBucket: async ({ periodKind }) => (periodKind === 'daily' ? bucket({ limitCount: 40 }) : null),
+          getBucket: async () => null,
+        },
+      },
+    },
+  });
+
+  const usage = (await routes.GET()).body.usage;
+  assert.equal(usage.allowance.usage.used, 0);
+  assert.equal(usage.allowance.usage.limit, 600);
+  assert.equal(usage.allowance.usage.resetsAt, new Date(windowEnd).toISOString());
 });

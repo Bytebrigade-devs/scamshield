@@ -272,3 +272,32 @@ test('the burst guard still denies inside its window and records nothing when it
   });
   assert.equal(day?.reservedCount, 2, 'the denied check created no reservation');
 });
+
+test('owner rule (1 Dec 2026): the allowance bucket is the window anchored at the subscription start', async () => {
+  const { persistence, fake } = wired();
+  const store = createDurableUsageStore({ quota: persistence.quota, newId: idSource() });
+  const anchor = Date.UTC(2026, 10, 26, 13, 58); // plan activated 26 Nov 2026 13:58Z
+  const allowance = { ...GUARDIAN, monthlyAnchor: 'plan-start' as const, anchorStart: anchor };
+
+  assert.equal(await store.admitCheck({ key: SUBJECT, allowance }, NOW), null); // 27 Nov
+
+  const anchored = await persistence.quota.getBucket({ subjectKey: SUBJECT, periodKind: 'monthly', periodStart: anchor });
+  assert.equal(anchored?.reservedCount, 1, 'the reservation lands in the anchored window');
+  assert.equal(
+    new Date(anchored!.periodEnd).toISOString(),
+    '2026-12-26T13:58:00.000Z',
+    'the anchored window closes on the same date next month',
+  );
+
+  const calendar = await persistence.quota.getBucket({
+    subjectKey: SUBJECT, periodKind: 'monthly', periodStart: Date.UTC(2026, 10, 1),
+  });
+  assert.equal(calendar, null, 'no calendar-month bucket is created for an anchored plan');
+
+  // The daily window is unchanged: it is still the UTC day.
+  const day = await persistence.quota.getBucket({
+    subjectKey: SUBJECT, periodKind: 'daily', periodStart: Date.UTC(2026, 10, 27),
+  });
+  assert.equal(day?.reservedCount, 1);
+  assert.equal(fake.tables['checker_usage_reservations']?.length, 1);
+});
