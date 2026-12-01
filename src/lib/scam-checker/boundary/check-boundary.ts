@@ -48,6 +48,7 @@
  */
 
 import { TAXONOMY_VERSION, normaliseCategory, type CategoryId } from './taxonomy.ts';
+import { isAnchorInstant } from './allowance-window.ts';
 
 // ---- injected stage contracts (structurally compatible with the M4-03/M4-04 libraries) ----
 
@@ -103,9 +104,15 @@ export interface Allowance {
    * Review fix #7 (24 Oct 2026): 'first-use' anchors the monthly window at the subject's
    * first recorded use (30-day periods) instead of the UTC calendar month, so a short
    * window (the 7-day trial) cannot be granted a fresh monthly quota by crossing a
-   * calendar-month boundary. Absent → calendar-month windows (documented paid-plan draft).
+   * calendar-month boundary.
+   *
+   * 'plan-start' (owner instruction, 1 Dec 2026): a paid plan's monthly window runs from the
+   * subscription's start date in month steps — activated on the 26th, valid until the 26th of
+   * the next month. Requires `anchorStart`; without it the window stays the UTC calendar month.
    */
-  monthlyAnchor?: 'first-use';
+  monthlyAnchor?: 'first-use' | 'plan-start';
+  /** Epoch ms the 'plan-start' window is anchored at (`subscriptions.started_at`). */
+  anchorStart?: number;
 }
 
 /**
@@ -136,6 +143,12 @@ export interface EntitlementSnapshot {
   status: EntitlementStatus;
   /** Epoch ms. An entitlement whose expiry cannot be verified never authorizes a paid call. */
   expiresAt: number;
+  /**
+   * M2's `subscriptions.started_at` as epoch ms: the anchor for a paid plan's monthly window
+   * (owner instruction, 1 Dec 2026). Absent or invalid → the calendar-month window is used, which
+   * is the behaviour every earlier build had, so a missing field can never silently over-grant.
+   */
+  allowanceStart?: number;
 }
 
 export interface EntitlementPort {
@@ -331,6 +344,15 @@ export function resolveAccess(snapshot: EntitlementSnapshot | null, now: number)
     ? PLAN_ALLOWANCES.trial
     : PLAN_ALLOWANCES[planId];
   if (allowance === undefined) return { allowed: false };
+  // Paid plans anchor the monthly window at the subscription's start date (owner instruction,
+  // 1 Dec 2026). The anchor is only trusted when it is a real instant not in the future; otherwise
+  // the allowance keeps its unanchored (calendar-month) shape, which is what every earlier build did.
+  const anchored = snapshot.status !== 'trial'
+    && isAnchorInstant(snapshot.allowanceStart)
+    && snapshot.allowanceStart <= now;
+  if (anchored) {
+    return { allowed: true, allowance: { ...allowance, monthlyAnchor: 'plan-start', anchorStart: snapshot.allowanceStart } };
+  }
   return { allowed: true, allowance };
 }
 

@@ -29,6 +29,7 @@
  * Runner: Node built-in `node --test` (zero dependencies) — M4-19/X-06 convention.
  */
 import { DEFAULT_LIMITS } from './check-boundary.ts';
+import { isAnchorInstant, planStartWindow } from './allowance-window.ts';
 import type { Allowance, UsageDenial, UsagePort, UsageSubject } from './check-boundary.ts';
 import type { DurablePersistence } from './durable-persistence.ts';
 import type { QuotaBucket, QuotaPeriodKind, ReservationRecord } from './persistence-port.ts';
@@ -130,11 +131,19 @@ export function createDurableUsageStore(options: DurableUsageOptions): UsagePort
   }
 
   /**
-   * The allowance window for this admission. Calendar months for paid plans; for the trial
-   * (`monthlyAnchor: 'first-use'`) the stored window is CONTINUED while it is still open, so
-   * crossing a calendar-month boundary cannot grant a fresh quota mid-trial.
+   * The allowance window for this admission.
+   *
+   * Paid plans (`monthlyAnchor: 'plan-start'`) run from `subscriptions.started_at` in month steps —
+   * anchored on the 26th, valid until the 26th of the next month (owner instruction, 1 Dec 2026).
+   * The trial (`monthlyAnchor: 'first-use'`) keeps its stored window while it is open, so crossing a
+   * calendar-month boundary cannot grant a fresh quota mid-trial. Anything else (no anchor supplied)
+   * stays on UTC calendar months, which is the behaviour every earlier build had.
    */
   async function allowanceWindow(allowance: Allowance, subjectKey: string, now: number) {
+    if (allowance.monthlyAnchor === 'plan-start' && isAnchorInstant(allowance.anchorStart)) {
+      const window = planStartWindow(allowance.anchorStart, now);
+      return { periodKind: 'monthly' as QuotaPeriodKind, periodStart: window.start, periodEnd: window.end };
+    }
     if (allowance.monthlyAnchor !== 'first-use') {
       return { periodKind: 'monthly' as QuotaPeriodKind, ...monthWindow(now) };
     }

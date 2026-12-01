@@ -51,18 +51,28 @@ export function windowUsage(bucket: QuotaBucket | null, limit: number | null, no
 
 /**
  * The allowance window that applies to this caller: a trial is anchored at first use, a paid plan runs
- * calendar months. `entitlement.limits.trialTotalChecks` is how M2 already distinguishes the two.
+ * month steps from the subscription's start date (`windowEnd` is that window's end), and a caller with
+ * no anchor falls back to calendar months. `entitlement.limits.trialTotalChecks` is how M2 already
+ * distinguishes the two.
  */
 export function allowanceUsage(
   trial: QuotaBucket | null,
   monthly: QuotaBucket | null,
   limits: Limits | null,
   now: number,
+  windowEnd: number | null = null,
 ): { kind: AllowanceKind | null; usage: WindowUsage } {
   if (limits === null) return { kind: null, usage: windowUsage(null, null, now) };
   if (limits.trialTotalChecks !== null) {
     return { kind: "trial", usage: windowUsage(trial, limits.trialTotalChecks, now) };
   }
-  if (monthly !== null) return { kind: "monthly", usage: windowUsage(monthly, limits.monthlyChecks, now) };
-  return { kind: "monthly", usage: windowUsage(null, limits.monthlyChecks, now) };
+  const usage = monthly !== null
+    ? windowUsage(monthly, limits.monthlyChecks, now)
+    : windowUsage(null, limits.monthlyChecks, now);
+  // No bucket yet in this window (the first check of a plan month has not run): still tell the person
+  // when the window resets, because the anchored date is the whole point of the rule.
+  if (usage.resetsAt === null && typeof windowEnd === "number" && Number.isFinite(windowEnd) && windowEnd > now) {
+    return { kind: "monthly", usage: { ...usage, resetsAt: new Date(windowEnd).toISOString() } };
+  }
+  return { kind: "monthly", usage };
 }

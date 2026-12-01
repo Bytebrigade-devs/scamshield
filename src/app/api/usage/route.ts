@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { allowanceUsage, windowUsage } from "@/lib/usage-read";
 import { getSubscriptionContext } from "@/lib/subscription-server";
+import { planStartWindow } from "@/lib/scam-checker/boundary/allowance-window";
 
 import { selection } from "../feedback-support";
 
@@ -41,19 +42,31 @@ export async function GET(request: Request) {
 
   const subjectKey = context.user.id;
   const now = Date.now();
+  // The paid monthly window is anchored at the subscription's start date (owner instruction, 1 Dec 2026),
+  // so the page must read the bucket for THAT window — not "the newest monthly bucket", which could be a
+  // leftover calendar-month row from before the rule changed. No anchor → calendar behaviour, unchanged.
+  const startedAt = typeof context.subscription?.started_at === "string"
+    ? Date.parse(context.subscription.started_at)
+    : Number.NaN;
+  const limits = context.entitlement.limits ?? null;
+  const anchored = limits !== null && limits.trialTotalChecks === null && Number.isFinite(startedAt) && startedAt <= now;
+  const window = anchored ? planStartWindow(startedAt, now) : null;
   try {
     const [daily, trial, monthly] = await Promise.all([
       selection.persistence.quota.latestBucket({ subjectKey, periodKind: "daily" }),
-      selection.persistence.quota.latestBucket({ subjectKey, periodKind: "trial" }),
-      selection.persistence.quota.latestBucket({ subjectKey, periodKind: "monthly" }),
+      window !== null
+        ? Promise.resolve(null)
+        : selection.persistence.quota.latestBucket({ subjectKey, periodKind: "trial" }),
+      window !== null
+        ? selection.persistence.quota.getBucket({ subjectKey, periodKind: "monthly", periodStart: window.start })
+        : selection.persistence.quota.latestBucket({ subjectKey, periodKind: "monthly" }),
     ]);
-    const limits = context.entitlement.limits ?? null;
     return response({
       usage: {
         available: true,
         asOf: new Date(now).toISOString(),
         daily: windowUsage(daily, limits?.dailyChecks ?? null, now),
-        allowance: allowanceUsage(trial, monthly, limits, now),
+        allowance: allowanceUsage(trial, monthly, limits, now, window?.end ?? null),
       },
     });
   } catch {
