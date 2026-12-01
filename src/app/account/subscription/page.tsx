@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { demoSignOut, readDemo, resetDemo } from "@/lib/demo-store";
+import { allowanceWindowNote } from "@/lib/usage-copy";
 import { subscriptionRequest } from "@/lib/subscription-client";
 import { Subscription, PLANS, cycleLabel } from "@/lib/plans";
 import { evaluateEntitlement } from "@/lib/entitlement";
@@ -153,7 +154,7 @@ export default function SubscriptionPage() {
               ? `${access.limits.monthlyChecks} completed checks per month`
               : `${access.limits.trialTotalChecks} completed checks during your trial`}
             {", up to "}{access.limits.dailyChecks} per day.
-            {access.limits.trialTotalChecks === null && " Your monthly allowance starts with your first check."}
+            {allowanceWindowNote(access.limits)}
           </p>
           {usageError
             ? <p className="mt-2 text-sm text-muted">{usageError}</p>

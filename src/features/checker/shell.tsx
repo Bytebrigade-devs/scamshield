@@ -25,18 +25,27 @@ const DEMO_NOTICE_STYLE: React.CSSProperties = {
 };
 
 export function CheckerShell({ children }: { children: React.ReactNode }) {
-  const { busy, view, printSummary, showInput, showHistory, config, signedIn } = useChecker();
+  const { busy, view, printSummary, showInput, showHistory, config, signedIn, plan } = useChecker();
   const historyCurrent = view === "history";
+
+  /**
+   * The strip must not promise something the page then denies. A signed-in caller whose plan is
+   * blocked reads "no check has been run" two lines below, so it cannot also be told their checks
+   * are being saved (defect D2, found in a production screenshot 1 Dec 2026).
+   */
+  const notice = config?.liveConfigured
+    ? signedIn
+      ? plan === "blocked"
+        ? "AI analysis is on. A current plan or trial is needed before a check can run."
+        : "AI analysis is on and your checks are saved to your account."
+      : "AI analysis is on. Sign in to save your checks to your account."
+    : "Local pattern checks only — no AI analysis is configured.";
 
   return (
     <>
       <div className="checker">
         <p role="note" style={DEMO_NOTICE_STYLE}>
-          {config?.liveConfigured
-            ? signedIn
-              ? "AI analysis is on and your checks are saved to your account."
-              : "AI analysis is on. Sign in to save your checks to your account."
-            : "Local pattern checks only — no AI analysis is configured."}
+          {notice}
         </p>
 
         <header className="site-header">
