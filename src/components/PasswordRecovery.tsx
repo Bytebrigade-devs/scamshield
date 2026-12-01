@@ -9,6 +9,7 @@ import { OtpCodeStep } from "@/components/OtpCodeStep";
 
 import { DEMO_MODE } from "@/lib/m2-mode";
 import { getSupabase } from "@/lib/supabase";
+import { recoveryDeliveryNotice } from "@/lib/recovery-copy";
 
 /**
  * Password recovery in two steps: request a code by email, then enter it.
@@ -102,10 +103,10 @@ export default function PasswordRecovery({ reset = false }: { reset?: boolean })
           );
         }
         setChannel(nextChannel);
-        // A development outbox means nothing was emailed; say so instead of implying an inbox.
-        setNotice(nextChannel === "outbox"
-          ? "Development mode: nothing was emailed. The code is printed in the server terminal and saved in the .dev-outbox folder."
-          : null);
+        // The delivery sentence is a claim, so it comes from one tested helper: the outbox says plainly that
+        // nothing was emailed, and the Supabase fallback says it is a link from a backup mailer and what to
+        // check if it never arrives (a project without SMTP answers success while delivering nothing).
+        setNotice(recoveryDeliveryNotice(nextChannel));
         setRequestedEmail(address);
         setStep("code");
       }
