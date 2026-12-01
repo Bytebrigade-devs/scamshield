@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
     return response({ error: "The confirmation link could not be created. Try again." }, 502);
   }
 
-  const mail = confirmationEmail(actionLink, otpExpiryLabel());
+  const mail = confirmationEmail(actionLink, otpExpiryLabel(), firstName);
   const delivered = await sendAuthMail(channel, {
     to: email,
     subject: mail.subject,
