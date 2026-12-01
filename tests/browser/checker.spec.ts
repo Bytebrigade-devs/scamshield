@@ -79,7 +79,9 @@ test("an anonymous visitor is sent to sign-in, and the checker is never shown", 
   // no session. `POST /api/check` would also refuse, so no text is even offered for typing.
   await page.goto("/checker");
 
-  await expect(page).toHaveURL(/\/login\?next=%2Fchecker&from=checker$/);
+  // 15 s, not the 5 s default: this waits on a client-side redirect that needs the history probe to
+  // answer first, and a cold `next dev` compile can take longer than the default window (seen once).
+  await expect(page).toHaveURL(/\/login\?next=%2Fchecker&from=checker$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Welcome back", exact: true })).toBeVisible();
   await expect(page.getByText("Sign in to use the scam checker.")).toBeVisible();
   // The checker's editor never reached the DOM, on the way out or here.
@@ -277,6 +279,19 @@ test("a signed-in caller with no active plan sees a message and a button, not th
     }),
   );
 
+  // Production runs with AI configured, and the strip only speaks about AI in that state — stub it so
+  // the notice assertion below tests the real production branch instead of the rules-only fallback.
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        liveConfigured: true, model: "gpt-6-luna", api: "chat",
+        limits: { inputCharCap: 2000, burstMax: 5, burstWindowMs: 60000 }, taxonomyVersion: "1.0.0",
+      }),
+    }),
+  );
+
   await page.goto("/checker");
   // It stays on the checker and explains; nothing navigates on its own.
   await expect(page).toHaveURL(/\/checker$/);
@@ -288,6 +303,18 @@ test("a signed-in caller with no active plan sees a message and a button, not th
   await expect(page.getByLabel("Message to check", { exact: true })).toHaveCount(0);
   // Scoped to the view: the shell's nav keeps its "Check message" tab, which is not a submit button.
   await expect(view(page).getByRole("button", { name: "Check message" })).toHaveCount(0);
+
+  // Defect D1 (1 Dec 2026): the primary action asked for `button button--primary`, a class no
+  // stylesheet defines, so the ONE control this screen exists to offer rendered as plain link text.
+  // The checker's real button class is `btn`; assert the class, not the look.
+  const planLink = view(page).getByRole("link", { name: "Choose a plan or start the 7-day trial" });
+  expect(await planLink.evaluate((el) => el.classList.contains("btn"))).toBe(true);
+  expect(await planLink.evaluate((el) => el.classList.contains("button--primary"))).toBe(false);
+
+  // Defect D2: the strip told a no-plan caller their checks were being saved, two lines above the card
+  // that says no check has been run. It must state the plan requirement instead.
+  await expect(page.getByRole("note")).toContainText("A current plan or trial is needed before a check can run.");
+  await expect(page.getByRole("note")).not.toContainText("checks are saved to your account");
 });
 
 test("a caller who starts a plan is allowed back into the checker", async ({ page }) => {

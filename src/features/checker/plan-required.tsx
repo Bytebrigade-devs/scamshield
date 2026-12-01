@@ -34,7 +34,7 @@ export function PlanRequired() {
         </p>
 
         <p>
-          <a className="button button--primary" href={PLANS_HREF}>
+          <a className="btn" href={PLANS_HREF}>
             Choose a plan or start the 7-day trial
           </a>
         </p>
