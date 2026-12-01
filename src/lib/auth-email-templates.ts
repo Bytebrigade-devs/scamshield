@@ -11,6 +11,11 @@
  * loaded a logo from a retired Vercel host, and a broken or remote image hurts deliverability and
  * leaks that the reader opened the mail. The wordmark below is text only.
  *
+ * Personalisation: the account's display name (first + last, collected at signup) greets the
+ * recipient — "Hi Lahiru Achintha," — and a missing name falls back to "Hi there,". The greeting is
+ * body-only; subject lines are byte-identical, because a name in a subject costs deliverability and
+ * leaks on forward.
+ *
  * Pure module: no environment, no network, no imports, so the route tests can load it in a sandbox.
  * The expiry phrase is passed in already formatted; nothing here decides how long a token lives.
  */
@@ -32,14 +37,19 @@ const escapeHtml = (value: string): string =>
 /**
  * The name used in the greeting, or an empty string when there is none.
  *
- * Callers pass a name they have already cleaned (`cleanProfileName` / `cleanName`: control and
- * zero-width characters stripped, whitespace collapsed, length capped). It is trimmed and capped
- * again here so the template cannot be handed an oversized string, and it is escaped only where it
- * is rendered as HTML.
+ * Callers pass a name they have already cleaned (`displayName` / `cleanName`: control and zero-width
+ * characters stripped, whitespace collapsed, length capped). It is cleaned again here so the
+ * template does not have to trust its caller, and it is escaped only where it is rendered as HTML.
  */
 function greetingName(name: string | null | undefined): string {
   if (typeof name !== "string") return "";
-  return name.trim().slice(0, 40).trim();
+  return name
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40)
+    .trim();
 }
 
 /** "Hi Ada," when a name is known, "Hi there," otherwise. Body only — subject lines are unchanged. */
@@ -87,11 +97,12 @@ function card(options: { heading: string; intro: string; centre: string; footnot
 
 /**
  * Signup verification. `expiresLabel` is the already-formatted window ("5 minutes"), so this email
- * and the login screen always state the same number.
+ * and the login screen always state the same number. `name` is the account's display name (first
+ * and last); when it is unusable the greeting falls back to "Hi there,".
  */
-export function confirmationEmail(link: string, expiresLabel: string, firstName?: string | null): AuthEmail {
+export function confirmationEmail(link: string, expiresLabel: string, name?: string | null): AuthEmail {
   const href = escapeHtml(link);
-  const greeting = greetingLine(firstName);
+  const greeting = greetingLine(name);
   const centre = `<table role="presentation" cellpadding="0" cellspacing="0">
                   <tr>
                     <td bgcolor="#0f766e" style="border-radius:12px;">
@@ -129,11 +140,12 @@ If you did not create this account, ignore this email and nothing is activated.`
 
 /**
  * Password reset code. The code is digits only, but it is escaped anyway so a future change of code
- * alphabet cannot inject markup into the mail.
+ * alphabet cannot inject markup into the mail. `name` is the account's display name (first and
+ * last); without one the greeting falls back to "Hi there,".
  */
-export function recoveryEmail(code: string, expiresLabel: string, firstName?: string | null): AuthEmail {
+export function recoveryEmail(code: string, expiresLabel: string, name?: string | null): AuthEmail {
   const shown = escapeHtml(code);
-  const greeting = greetingLine(firstName);
+  const greeting = greetingLine(name);
   const centre = `<p style="margin:0;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:6px;padding:16px 0;text-align:center;background-color:#f7f9fc;border:1px solid #dce4ed;border-radius:12px;color:#0f172a;">${shown}</p>
                 <p style="margin:24px 0 0;font-size:14px;line-height:22px;color:#475569;">This code expires in ${escapeHtml(expiresLabel)} and can be used once.</p>`;
   return {

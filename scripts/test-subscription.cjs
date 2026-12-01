@@ -13,6 +13,7 @@ function load(file, dependencies = {}, environment = {}) {
 }
 const plans = load('src/lib/plans.ts');
 const paymentMethods = load('src/lib/payment-methods.ts');
+const authProfile = load('src/lib/auth-profile.ts');
 const { evaluateEntitlement, billingEnd } = load('src/lib/entitlement.ts', { './plans': plans });
 const now = Date.parse('2026-10-18T12:00:00Z');
 const row = { user_id: 'test', plan: 'guardian', status: 'active', billing_cycle: 'monthly', started_at: '2026-10-01T00:00:00Z', renews_at: '2026-11-01T00:00:00Z', cancelled_at: null };
@@ -120,6 +121,7 @@ function routeHarness(current = null, signedIn = true, readFailure = false, fail
     '@/lib/plans': plans,
     '@/lib/payment-methods': paymentMethods,
     '@/lib/entitlement': { evaluateEntitlement, billingEnd },
+    '@/lib/auth-profile': authProfile,
   });
   return { writes, readFilters, request: (method, body) => routes[method]({
     method, headers: new Headers({ Authorization: signedIn ? 'Bearer valid-token' : 'Bearer invalid-token' }), json: async () => body,

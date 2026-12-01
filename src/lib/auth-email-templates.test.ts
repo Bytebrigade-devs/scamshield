@@ -1,8 +1,8 @@
 /**
  * M2 — the two authentication emails: greeting, escaping and the facts that must survive.
  *
- * The greeting is body-only and falls back to "Hi there," whenever a name is missing. These tests
- * pin the four things that would actually hurt:
+ * The greeting is body-only, uses the account's full display name (first + last), and falls back to
+ * "Hi there," whenever a name is missing. These tests pin the four things that would actually hurt:
  *
  * 1. a name is escaped in the HTML part (a template that trusts its caller is one refactor away
  *    from injecting markup into a mail);
@@ -25,6 +25,19 @@ test('a known name greets the person, in both parts of the mail', () => {
   assert.match(mail.text, /^Hi Ada,\n\nWelcome to ScamShield\./);
   assert.match(mail.html, /Hi Ada,/);
   assert.match(mail.html, /Welcome to ScamShield\./);
+});
+
+test('a full name greets the person with both parts, in both parts of the mail', () => {
+  const mail = confirmationEmail(LINK, '5 minutes', 'Lahiru Achintha');
+  assert.match(mail.text, /^Hi Lahiru Achintha,\n\nWelcome to ScamShield\./);
+  assert.match(mail.html, /Hi Lahiru Achintha,/);
+  assert.doesNotMatch(mail.html, /Hi Lahiru,/);
+});
+
+test('line breaks and zero-width characters cannot break the greeting', () => {
+  const mail = recoveryEmail(CODE, '5 minutes', 'Ada\r\nBcc: victim@example.test\u200B');
+  assert.equal(mail.text.split('\n')[0], 'Hi Ada Bcc: victim@example.test,');
+  assert.doesNotMatch(mail.html, /\r|\nBcc:/);
 });
 
 test('no name falls back to "Hi there," — never "Hi ,"', () => {

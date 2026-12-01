@@ -4,7 +4,7 @@ import { authReplyTo, mailChannel, sendAuthMail } from "@/lib/auth-mail";
 import { recoveryEmail } from "@/lib/auth-email-templates";
 import { otpExpiryLabel, otpExpirySeconds } from "@/lib/auth-otp-expiry";
 import { DeliveryThrottled, createBudgetedLimiter, issueRecoveryCode } from "@/lib/recovery-code";
-import { cleanProfileName } from "@/lib/auth-profile";
+import { displayName } from "@/lib/auth-profile";
 import { OTP_MAX_LENGTH, OTP_MIN_LENGTH } from "@/lib/otp";
 
 export const dynamic = "force-dynamic";
@@ -39,11 +39,12 @@ function adminClient() {
 }
 
 /**
- * The account's first name, for the greeting. Best effort by design: any failure — no row, a select
- * error, an unexpected shape — returns "" and the mail goes out with "Hi there,". A greeting must
- * never be able to cost somebody their password reset.
+ * The account's display name (first + last) for the greeting. Best effort by design: any failure —
+ * no row, a select error, an unexpected shape — returns "" and the caller falls back to the
+ * account metadata or to "Hi there,". A greeting must never be able to cost somebody their password
+ * reset.
  */
-async function profileFirstName(
+async function profileName(
   admin: ReturnType<typeof adminClient>,
   userId: unknown,
 ): Promise<string> {
@@ -51,11 +52,11 @@ async function profileFirstName(
   try {
     const { data, error } = await admin
       .from("profiles")
-      .select("first_name")
+      .select("first_name, last_name")
       .eq("user_id", userId)
-      .maybeSingle<{ first_name: string | null }>();
+      .maybeSingle<{ first_name: string | null; last_name: string | null }>();
     if (error || !data) return "";
-    return cleanProfileName(data.first_name);
+    return displayName(data.first_name, data.last_name);
   } catch {
     return "";
   }
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
 
   // Captured while the code is generated, used when the mail is built. A name that cannot be read
   // leaves "" and the greeting falls back — it must never fail the reset.
-  let firstName = "";
+  let greetingName = "";
   const outcome = await issueRecoveryCode(
     email,
     {
@@ -103,12 +104,18 @@ export async function POST(req: NextRequest) {
         const shape = new RegExp(`^\\d{${OTP_MIN_LENGTH},${OTP_MAX_LENGTH}}$`);
         if (typeof otp !== "string" || !shape.test(otp)) throw new Error("recovery-code-unavailable");
         // The account exists at this point (GoTrue answered with a code), so the profile read is
-        // scoped to a real user id and cannot be used to probe for addresses.
-        firstName = await profileFirstName(admin, (data?.user as { id?: unknown } | undefined)?.id);
+        // scoped to a real user id and cannot be used to probe for addresses. A missing row falls
+        // back to the metadata written at signup; an account with neither keeps "Hi there,".
+        const user = data?.user as { id?: unknown; user_metadata?: unknown } | undefined;
+        greetingName = await profileName(admin, user?.id);
+        if (greetingName.length === 0) {
+          const metadata = (user?.user_metadata ?? {}) as { first_name?: unknown; last_name?: unknown };
+          greetingName = displayName(metadata.first_name, metadata.last_name);
+        }
         return otp;
       },
       sendCode: async (address, code) => {
-        const mail = recoveryEmail(code, otpExpiryLabel(), firstName);
+        const mail = recoveryEmail(code, otpExpiryLabel(), greetingName);
         const result = await sendAuthMail(channel!, {
           to: address,
           subject: mail.subject,

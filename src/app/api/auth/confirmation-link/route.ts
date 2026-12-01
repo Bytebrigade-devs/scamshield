@@ -5,6 +5,7 @@ import { confirmationEmail } from "@/lib/auth-email-templates";
 import { otpExpiryLabel, otpExpirySeconds } from "@/lib/auth-otp-expiry";
 import { createBudgetedLimiter } from "@/lib/recovery-code";
 import { EXISTING_ACCOUNT_MESSAGE } from "@/lib/auth-signup";
+import { displayName } from "@/lib/auth-profile";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -75,6 +76,30 @@ function authProbeClient() {
   return createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/**
+ * The stored display name for a greeting, read best effort. A resend has no names in the request
+ * body, so this is where they come from. Any failure — no row, a select error, an unexpected shape
+ * — returns "" and the template falls back to "Hi there,": a greeting must never be able to cost
+ * somebody their confirmation mail.
+ */
+async function profileName(
+  admin: NonNullable<ReturnType<typeof adminClient>>,
+  userId: unknown,
+): Promise<string> {
+  if (typeof userId !== "string" || userId.length === 0) return "";
+  try {
+    const { data, error } = await admin
+      .from("profiles")
+      .select("first_name, last_name")
+      .eq("user_id", userId)
+      .maybeSingle<{ first_name: string | null; last_name: string | null }>();
+    if (error || !data) return "";
+    return displayName(data.first_name, data.last_name);
+  } catch {
+    return "";
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: unknown = null;
   try {
@@ -91,6 +116,9 @@ export async function POST(req: NextRequest) {
   if (firstName.length > 100 || lastName.length > 100) {
     return response({ error: "Names must be 100 characters or fewer." }, 400);
   }
+  // The greeting name for a fresh signup: both parts, cleaned, joined once. Both are display
+  // values, never identity.
+  const signupName = displayName(firstName, lastName);
   if (email.length === 0 || email.length > 254 || !EMAIL_PATTERN.test(email)) {
     return response({ error: "Enter a valid email address." }, 400);
   }
@@ -198,7 +226,18 @@ export async function POST(req: NextRequest) {
     return response({ error: "The confirmation link could not be created. Try again." }, 502);
   }
 
-  const mail = confirmationEmail(actionLink, otpExpiryLabel(), firstName);
+  // A resend carries no names in the request body (the login screen only keeps the password), so
+  // the profile row written at signup is the primary source, with the account's `user_metadata` as
+  // the backfill when the row is missing (older accounts, the client-side signUp fallback). A
+  // resend never greets from body values; both stored sources are display values, cleaned again by
+  // `displayName`.
+  const linkUser = link.data?.user as { id?: unknown; user_metadata?: unknown } | undefined;
+  const metadata = (linkUser?.user_metadata ?? {}) as { first_name?: unknown; last_name?: unknown };
+  const greetingName = resendOnly
+    ? (await profileName(admin, linkUser?.id)) || displayName(metadata.first_name, metadata.last_name)
+    : signupName;
+
+  const mail = confirmationEmail(actionLink, otpExpiryLabel(), greetingName);
   const delivered = await sendAuthMail(channel, {
     to: email,
     subject: mail.subject,

@@ -123,6 +123,8 @@ function routeHarness(options = {}) {
     resendOk = true, resendStatus = null, resendMessage = null,
     // A non-404 failure is a real admin/network outage; it must not be reported as "sent".
     generateFailure = null,
+    // The greeting reads public.profiles, then falls back to the account's own metadata.
+    profile = null, metadata = null,
   } = options;
   const sent = [];
   const generated = [];
@@ -153,16 +155,26 @@ function routeHarness(options = {}) {
     'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
     '@supabase/supabase-js': {
       createClient: () => ({
+        // The greeting reads the account's profile row, best effort.
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: profile, error: null }),
+            }),
+          }),
+        }),
         auth: {
           admin: {
             generateLink: async ({ type, email }) => {
               generated.push([type, email]);
               if (generateFailure) return { data: null, error: generateFailure };
               if (!userFound) return { data: null, error: { status: 404, code: 'user_not_found', message: 'User with this email not found' } };
-              // The SDK nests the code under `properties`; the flat REST shape must work too.
+              // The SDK nests the code under `properties`; the flat REST shape must work too. The
+              // user carries the metadata used when the profile row is missing.
+              const user = { id: 'user-1', ...(metadata ? { user_metadata: metadata } : {}) };
               return otpShape === 'flat'
-                ? { data: { email_otp: otp }, error: null }
-                : { data: { properties: { email_otp: otp, verification_type: 'recovery' } }, error: null };
+                ? { data: { email_otp: otp, user }, error: null }
+                : { data: { properties: { email_otp: otp, verification_type: 'recovery' }, user }, error: null };
             },
           },
         },
@@ -172,6 +184,7 @@ function routeHarness(options = {}) {
     '@/lib/otp': otpLib,
     '@/lib/auth-mail': authMail,
     '@/lib/auth-signup': signupLib,
+    '@/lib/auth-profile': profileLib,
     '@/lib/auth-email-templates': templateLib,
     '@/lib/auth-otp-expiry': expiry,
   }, { process: { env: processEnv } });
@@ -316,6 +329,30 @@ test('route: a configured Resend sender takes precedence over the outbox', async
   assert.equal(api.files.length, 0);
 });
 
+// ---- greeting: full name from the profile row, metadata as the backfill ----
+
+test('route: the reset email greets by the profile full name', async () => {
+  const api = routeHarness({ profile: { first_name: 'Lahiru', last_name: 'Achintha' } });
+  const result = await api.request({ email: 'user@example.test' });
+  assert.equal(result.status, 200);
+  assert.ok(api.sent[0].body.text.startsWith('Hi Lahiru Achintha,'), 'the plain-text part greets');
+  assert.ok(api.sent[0].body.html.includes('Hi Lahiru Achintha,'), 'the HTML part greets');
+  assert.equal(JSON.stringify(result.body).includes('Lahiru'), false, 'a name is never echoed to the browser');
+});
+
+test('route: a missing profile row falls back to the account metadata for the greeting', async () => {
+  const api = routeHarness({ metadata: { first_name: 'Lahiru', last_name: 'Achintha' } });
+  await api.request({ email: 'user@example.test' });
+  assert.ok(api.sent[0].body.text.startsWith('Hi Lahiru Achintha,'), 'the metadata copy is the backfill');
+});
+
+test('route: no stored name keeps the neutral "Hi there," greeting', async () => {
+  const api = routeHarness();
+  await api.request({ email: 'user@example.test' });
+  assert.ok(api.sent[0].body.text.startsWith('Hi there,'));
+  assert.equal(api.sent[0].body.html.includes('Hi ,'), false, 'an empty name never prints "Hi ,"');
+});
+
 // ---- registration confirmation link ----
 
 function signupHarness(options = {}) {
@@ -326,6 +363,8 @@ function signupHarness(options = {}) {
     probeCode = 'email_not_confirmed', probeStatus = null,
     // A failed profile row must never fail the signup; the metadata copy is the backfill source.
     profileFails = false,
+    // The greeting on a resend reads the stored row, then the account metadata.
+    profile = null, metadata = null,
   } = options;
   const sent = [];
   const files = [];
@@ -372,6 +411,14 @@ function signupHarness(options = {}) {
                   ? { error: { message: 'permission denied for table profiles' } }
                   : { error: null };
               },
+              // The resend greeting reads the stored row best effort; `profile` is that row.
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => profileFails
+                    ? { data: null, error: { message: 'permission denied for table profiles' } }
+                    : { data: profile, error: null },
+                }),
+              }),
             }),
             auth: {
               admin: {
@@ -385,7 +432,13 @@ function signupHarness(options = {}) {
                 generateLink: async ({ type, email }) => {
                   linkCalls += 1;
                   return linkOk
-                    ? { data: { properties: { action_link: `https://example.test/verify?type=${type}&email=${email}` } }, error: null }
+                    ? {
+                        data: {
+                          properties: { action_link: `https://example.test/verify?type=${type}&email=${email}` },
+                          user: { id: 'existing-user-id', ...(metadata ? { user_metadata: metadata } : {}) },
+                        },
+                        error: null,
+                      }
                     : { data: null, error: { message: 'link generation failed' } };
                 },
                 deleteUser: async id => { deleted.push(id); return { data: null, error: null }; },
@@ -407,6 +460,7 @@ function signupHarness(options = {}) {
     },
     '@/lib/auth-mail': authMail,
     '@/lib/auth-signup': signupLib,
+    '@/lib/auth-profile': profileLib,
     '@/lib/recovery-code': lib,
     '@/lib/auth-email-templates': templateLib,
     '@/lib/auth-otp-expiry': expiry,
@@ -506,6 +560,46 @@ test('signup route: stores the first and last name and refuses names over 100 ch
   assert.match(bad.body.error, /100 characters/);
   assert.equal(tooLong.created.length, 0);
   assert.equal(tooLong.sent.length, 0);
+});
+
+test('signup route: the confirmation email greets by the full name supplied', async () => {
+  const api = signupHarness();
+  const result = await api.request({
+    email: 'named@example.test',
+    password: 'longenough1',
+    firstName: 'Lahiru',
+    lastName: 'Achintha',
+  });
+  assert.equal(result.status, 200);
+  assert.ok(api.sent[0].body.text.startsWith('Hi Lahiru Achintha,'), 'the plain-text part greets');
+  assert.ok(api.sent[0].body.html.includes('Hi Lahiru Achintha,'), 'the HTML part greets');
+});
+
+test('signup route: a resend greets by the stored profile name', async () => {
+  const api = signupHarness({ profile: { first_name: 'Lahiru', last_name: 'Achintha' } });
+  const result = await api.request({ email: 'waiting@example.test', resend: true, password: 'longenough1' });
+  assert.equal(result.status, 200);
+  assert.equal(api.created.length, 0, 'a resend still creates nothing');
+  assert.ok(api.sent[0].body.text.startsWith('Hi Lahiru Achintha,'));
+});
+
+test('signup route: a resend falls back to account metadata when the profile row is missing', async () => {
+  const api = signupHarness({ metadata: { first_name: 'Lahiru', last_name: 'Achintha' } });
+  await api.request({ email: 'waiting@example.test', resend: true, password: 'longenough1' });
+  assert.ok(api.sent[0].body.text.startsWith('Hi Lahiru Achintha,'), 'the metadata copy is the backfill');
+});
+
+test('signup route: a name that looks like markup is escaped in the HTML greeting', async () => {
+  const api = signupHarness();
+  await api.request({
+    email: 'html@example.test',
+    password: 'longenough1',
+    firstName: '<b>Eve</b>',
+    lastName: 'Acme',
+  });
+  assert.ok(api.sent[0].body.text.startsWith('Hi <b>Eve</b> Acme,'), 'the text part keeps the plain value');
+  assert.equal(api.sent[0].body.html.includes('<b>'), false, 'the HTML part escapes it');
+  assert.ok(api.sent[0].body.html.includes('Hi &lt;b&gt;Eve&lt;/b&gt; Acme,'));
 });
 
 test('signup helpers: a duplicate is recognised on both paths and never guessed', () => {

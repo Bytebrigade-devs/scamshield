@@ -3,6 +3,7 @@ import { getSubscriptionContext, subscriptionWriter } from "@/lib/subscription-s
 import { isPlan, isCycle, BillingCycle, PLANS, type PlanId } from "@/lib/plans";
 import { billingEnd } from "@/lib/entitlement";
 import { isPaymentMethod } from "@/lib/payment-methods";
+import { displayName } from "@/lib/auth-profile";
 
 export const dynamic = "force-dynamic";
 const response = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -27,7 +28,7 @@ function isMissingBillingSchema(error: unknown): boolean {
   return message.includes("does not exist") && BILLING_COLUMNS.some((column) => message.includes(column));
 }
 
-async function sendTrialEmail(email: string, expiresAt: string) {
+async function sendTrialEmail(email: string, expiresAt: string, name = "") {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.TRIAL_EMAIL_FROM;
   if (!apiKey || !from) return false;
@@ -35,6 +36,9 @@ async function sendTrialEmail(email: string, expiresAt: string) {
   const expiry = new Date(expiresAt).toLocaleString("en-LK", {
     timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short",
   });
+  // Same voice as the auth emails: the stored display name when there is one, "Hi there," when
+  // there is not. `displayName` has already stripped control and zero-width characters.
+  const greeting = `Hi ${name || "there"},\n\n`;
   try {
     const result = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -43,7 +47,7 @@ async function sendTrialEmail(email: string, expiresAt: string) {
         from,
         to: [email],
         subject: "Your ScamShield 7-day trial has started",
-        text: `Your ScamShield trial is active. It expires on ${expiry} (Sri Lanka time). Your trial includes 15 checks total, with up to 5 checks per day. No card details are required.`,
+        text: `${greeting}Your ScamShield trial is active. It expires on ${expiry} (Sri Lanka time). Your trial includes 15 checks total, with up to 5 checks per day. No card details are required.`,
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -77,7 +81,12 @@ async function handle(req: NextRequest) {
       if (expiry.getTime() <= Date.now()) return response({ error: "Your trial period has ended. Choose a plan to continue." }, 409);
       const { data, error } = await db.from("subscriptions").insert({ user_id: user.id, plan: "sentinel", status: "trialing", billing_cycle: null, started_at: start.toISOString(), renews_at: expiry.toISOString(), cancelled_at: null }).select().single();
       if (error) return response({ error: "The trial could not be started. Refresh your subscription before retrying." }, 409);
-      const emailSent = user.email ? await sendTrialEmail(user.email, data.renews_at) : false;
+      // Greet by the display name stored at signup; `user_metadata` is user-editable and is never
+      // identity. A missing name falls back to "Hi there," inside the sender.
+      const profile = (user.user_metadata ?? {}) as { first_name?: unknown; last_name?: unknown };
+      const emailSent = user.email
+        ? await sendTrialEmail(user.email, data.renews_at, displayName(profile.first_name, profile.last_name))
+        : false;
       return response({ subscription: data, emailSent, mocked: true });
     }
     const body = await req.json().catch(() => null);

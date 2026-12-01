@@ -40,6 +40,15 @@ export function cleanProfileName(value: unknown): string {
     .trim();
 }
 
+/**
+ * The greeting name for an account: "Lahiru" + "Achintha" → "Lahiru Achintha", and "" when neither
+ * part is usable. Both parts are cleaned here, so callers may pass raw `user_metadata` values or a
+ * row read back from `public.profiles`; the result is a display value, never identity.
+ */
+export function displayName(first: unknown, last: unknown): string {
+  return [cleanProfileName(first), cleanProfileName(last)].filter(Boolean).join(" ");
+}
+
 export async function ensureProfile(deps: EnsureProfileDeps, token: string | null | undefined): Promise<EnsureProfileOutcome> {
   if (typeof token !== "string" || token.trim().length === 0) return "no-session";
 
