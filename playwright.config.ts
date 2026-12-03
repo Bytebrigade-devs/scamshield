@@ -8,6 +8,13 @@ export default defineConfig({
     url: "http://127.0.0.1:3000/vault",
     reuseExistingServer: !process.env.CI,
     timeout: 180000,
-    env: { NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      NEXT_TELEMETRY_DISABLED: "1",
+      // Client-only placeholders so account-page specs can run in CI without real credentials:
+      // every Supabase network call they make is stubbed in the spec, and no server auth path
+      // reads these two values.
+      NEXT_PUBLIC_SUPABASE_URL: "https://test-project.supabase.co",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
+    },
   },
 });

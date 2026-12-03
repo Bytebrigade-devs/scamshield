@@ -28,7 +28,7 @@ export const RETENTION_DAYS_BY_PLAN: Readonly<Record<string, number>> = Object.f
 });
 
 export const MAX_SNIPPET_CHARS = 280;
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 
 /** Retention in days for a known plan/trial id; null = no agreed policy (do not save). */
 export function retentionDaysFor(planId: string | null): number | null {
