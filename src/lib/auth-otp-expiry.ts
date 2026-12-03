@@ -2,8 +2,9 @@
  * M2 — how long an emailed auth token stays usable, as application code sees it (server only).
  *
  * The authority is the Supabase project. GoTrue validates the signup confirmation link and the
- * recovery code against one setting — `Mailer.OtpExp`, exposed on a hosted project as
- * `mailer_otp_expiry` — and it defaults to one day when unset. `/auth/v1/verify` answers to the
+ * recovery code against one setting — `Mailer.OtpExp` — which the Management API reports as
+ * `mailer_otp_exp` (GoTrue's variable name is `mailer_otp_expiry`), and it defaults to one day when
+ * unset. The project is set to 300 (verified 3 December 2026). `/auth/v1/verify` answers to the
  * anon key, so nothing in this module enforces anything. It exists so the email body, the screen
  * copy and the countdown all agree with the project setting instead of guessing "expires soon".
  *
