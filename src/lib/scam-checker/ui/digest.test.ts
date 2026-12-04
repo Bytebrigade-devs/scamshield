@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDigest, type DigestEntry } from './digest.ts';
+import { buildDigest, sriLankaDayStart, type DigestEntry } from './digest.ts';
 import { DAY_MS } from '../boundary/history-store.ts';
 import { CATEGORY_IDS } from '../boundary/taxonomy.ts';
 
@@ -108,8 +108,8 @@ test('retention is echoed for the honest line, and no false truncation claim is 
   assert.equal(buildDigest([], NOW, 30, null).retentionDays, null);
 });
 
-test('per-day strip: seven UTC buckets ending today, older in-window rows do not inflate it', () => {
-  const todayStart = Math.floor(NOW / DAY_MS) * DAY_MS;
+test('per-day strip: seven Sri Lanka-day buckets ending today, older in-window rows do not inflate it', () => {
+  const todayStart = sriLankaDayStart(NOW);
   const digest = buildDigest(
     [
       { createdAt: todayStart + 3_600_000, verdictLabel: 'high risk', category: 'phishing' },
@@ -126,6 +126,22 @@ test('per-day strip: seven UTC buckets ending today, older in-window rows do not
   assert.equal(digest.perDay[6].dayStart, todayStart);
   assert.deepEqual(digest.perDay.map((d) => d.count), [1, 0, 0, 0, 0, 1, 1]);
   assert.equal(digest.total, 4);
+});
+
+test('day buckets are Sri Lanka days, not UTC days (D-14h): 18:30 UTC is midnight locally', () => {
+  // Asia/Colombo is a fixed UTC+05:30, so a Sri Lanka day starts at 18:30 UTC the day before.
+  const lateLocal = Date.parse('2026-12-04T18:29:00.000Z'); // 23:59 SLST, 4 Dec
+  const midnightLocal = Date.parse('2026-12-04T18:30:00.000Z'); // 00:00 SLST, 5 Dec
+  assert.equal(sriLankaDayStart(lateLocal), Date.parse('2026-12-03T18:30:00.000Z'));
+  assert.equal(sriLankaDayStart(midnightLocal), Date.parse('2026-12-04T18:30:00.000Z'));
+  // The UTC bucket is what this replaced: it disagreed with the reader's calendar by a day here.
+  assert.notEqual(sriLankaDayStart(lateLocal), Math.floor(lateLocal / DAY_MS) * DAY_MS);
+
+  const row: DigestEntry = { createdAt: lateLocal, verdictLabel: 'high risk', category: 'phishing' };
+  // At 23:59 SLST the check is today's (the last bar)…
+  assert.deepEqual(buildDigest([row], lateLocal, 7, 90).perDay.map((d) => d.count), [0, 0, 0, 0, 0, 0, 1]);
+  // …and one minute later it is yesterday's bar, because the LOCAL day rolled over, not the UTC one.
+  assert.deepEqual(buildDigest([row], midnightLocal, 7, 90).perDay.map((d) => d.count), [0, 0, 0, 0, 0, 1, 0]);
 });
 
 test('the model is deterministic and does not mutate its input', () => {

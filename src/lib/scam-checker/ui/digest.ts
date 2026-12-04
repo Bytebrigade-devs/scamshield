@@ -11,7 +11,13 @@
  *
  * Window rule (pinned by tests): an entry is in the window iff
  * `now - windowDays * DAY_MS < createdAt <= now`. Exactly at the lower boundary is OUT; a future
- * timestamp is OUT. Day buckets for the activity strip are UTC calendar days.
+ * timestamp is OUT.
+ *
+ * Day buckets for the activity strip are **Sri Lanka calendar days**, not UTC days (defect D-14h,
+ * 4 December 2026). Every other date on the card is local time, so a UTC bucket put a 02:00 local
+ * check on the previous bar and labelled a "today" that the reader had already left. The check
+ * quota's own day is still the UTC day — that reset is shown separately, in local time, by the
+ * allowance card, so the two are labelled rather than silently reconciled.
  *
  * Runner: Node built-in `node --test` (zero dependencies) — M4-19/X-06 convention.
  */
@@ -33,7 +39,10 @@ export interface DigestCategoryCount {
 }
 
 export interface DigestDay {
-  /** UTC midnight starting the day. */
+  /**
+   * The instant the Sri Lanka calendar day begins — **18:30 UTC on the previous UTC day**, because
+   * `Asia/Colombo` is a fixed UTC+05:30. Render it with `timeZone: "Asia/Colombo"`, never as UTC.
+   */
   dayStart: number;
   count: number;
 }
@@ -55,7 +64,7 @@ export interface Digest {
   byCategory: DigestCategoryCount[];
   /** The leading named category, or null when nothing is classified or "Not classified" leads. */
   topCategory: CategoryId | null;
-  /** Seven UTC-day buckets ending today, counts from in-window entries only. */
+  /** Seven Sri Lanka-day buckets ending today, counts from in-window entries only. */
   perDay: DigestDay[];
   /**
    * The caller's plan retention in days, echoed for the honest retention line. There is no
@@ -67,6 +76,17 @@ export interface Digest {
 
 const VERDICT_SET: ReadonlySet<string> = new Set(DRAFT_VERDICT_LABELS);
 
+/**
+ * Sri Lanka Standard Time is a fixed UTC+05:30 with no daylight saving (the last shift was in 2006),
+ * so a constant offset is exact here — no timezone database in the browser, no locale data in tests.
+ */
+export const SRI_LANKA_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** The instant the Sri Lanka calendar day containing `timestamp` began. */
+export function sriLankaDayStart(timestamp: number): number {
+  return Math.floor((timestamp + SRI_LANKA_OFFSET_MS) / DAY_MS) * DAY_MS - SRI_LANKA_OFFSET_MS;
+}
+
 /** Build one digest. `retentionDays` is the caller's current plan retention, or null when unknown. */
 export function buildDigest(
   entries: readonly DigestEntry[],
@@ -77,7 +97,7 @@ export function buildDigest(
   const windowStart = now - windowDays * DAY_MS;
   const byVerdict = Object.fromEntries(DRAFT_VERDICT_LABELS.map((label) => [label, 0])) as Record<VerdictLabel, number>;
   const counts = new Map<CategoryId, number>(CATEGORY_IDS.map((id) => [id, 0]));
-  const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
+  const todayStart = sriLankaDayStart(now);
   const perDay: DigestDay[] = Array.from({ length: 7 }, (_, index) => ({
     dayStart: todayStart - (6 - index) * DAY_MS,
     count: 0,

@@ -28,7 +28,9 @@ export function ActivityDigest({
   const maxCategory = Math.max(...digest.byCategory.map((c) => c.count), 1);
   const maxDay = Math.max(...digest.perDay.map((d) => d.count), 1);
   const topCount = digest.topCategory ? digest.byCategory.find((c) => c.id === digest.topCategory)?.count ?? 0 : 0;
-  const dayLabel = (dayStart: number) => new Date(dayStart).toLocaleDateString("en-LK", { timeZone: "UTC", month: "short", day: "numeric" });
+  // Buckets are Sri Lanka days (D-14h): render the day-start instant in Asia/Colombo, not UTC,
+  // or a bar beginning 18:30 UTC would be labelled with the previous UTC date.
+  const dayLabel = (dayStart: number) => new Date(dayStart).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo", month: "short", day: "numeric" });
 
   return (
     <Card className="mt-6" aria-labelledby="activity-heading">
@@ -82,7 +84,8 @@ export function ActivityDigest({
                   </div>
                 ))}
               </div>
-              <p className="mt-1 text-xs text-muted">{dayLabel(digest.perDay[0].dayStart)} – {dayLabel(digest.perDay[6].dayStart)} (UTC days)</p>
+              <p className="mt-1 text-xs text-muted">{dayLabel(digest.perDay[0].dayStart)} – {dayLabel(digest.perDay[6].dayStart)} (Sri Lanka days)</p>
+              <p className="mt-1 text-xs text-muted">Day bars are Sri Lanka days. Your daily check limit resets separately, at 05:30 Sri Lanka time.</p>
             </section>
           </>}
 
