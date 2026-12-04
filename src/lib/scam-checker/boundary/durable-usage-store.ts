@@ -14,9 +14,13 @@
  *   per-check price would have to be an approved constant and X-09 (the written funding
  *   arrangement) is still open in the product. `budget: null` is therefore passed on purpose,
  *   and the service's budget port stays a labelled stub. Wiring spend is a separate decision.
- * - **The burst guard is still per process.** The reservation functions have no burst concept and
- *   no count query exposes one, so the sliding window lives in memory here. It is the soft guard
- *   it always was; the monthly and daily caps are the ones that now hold across instances.
+ * - **The burst window is cross-instance (L-04, fixed 4 Dec 2026).** The guard counts the
+ *   subject's reservations created inside the window through the SAME database every instance
+ *   shares, so ten cold instances no longer each allow five. The in-memory timestamps remain
+ *   only as a cheap pre-check that can refuse without a round trip; they are never the authority.
+ *   Honest boundary: count-then-reserve is not one atomic statement, so two instances admitting
+ *   in the same instant can still both pass a count of four — the window is shared, the check is
+ *   not serialised. Making it atomic needs a SQL change (owner-run), not a code change.
  * - **No invented limits.** Quotas arrive as an `Allowance` from the confirmed decision record;
  *   an unconfigured limit is refused by the SQL, never treated as unlimited.
  *
@@ -101,7 +105,7 @@ export function createDurableUsageStore(options: DurableUsageOptions): UsagePort
   const burstMax = options.burstMax ?? DEFAULT_LIMITS.burstMax;
   const leaseMs = options.leaseMs ?? 60_000;
   const newId = options.newId ?? (() => crypto.randomUUID());
-  /** Per-process burst timestamps. documented limitation: not cross-instance. */
+  /** Per-process burst timestamps: a cheap pre-check only. The DATABASE count is the authority. */
   const burst = new Map<string, number[]>();
   /** Reservation ids in admission order, per subject. */
   const pending = new Map<string, string[]>();
@@ -175,11 +179,17 @@ export function createDurableUsageStore(options: DurableUsageOptions): UsagePort
     async admitCheck(subject: UsageSubject, now: number): Promise<UsageDenial | null> {
       const key = subject.key;
       const allowance = subject.allowance;
+      // Cheap local refusal first — this process already knows the window is full.
       const seen = burstTimestamps(key, now);
       if (seen.length >= burstMax) return { reason: 'rate-burst', message: BURST_MESSAGE };
 
       let reservation: ReservationRecord | null = null;
       try {
+        // L-04: the shared window. Reservations created inside it count whatever their state —
+        // a released or failed check still started here. Capped read: "at least burstMax" is all
+        // the guard needs. A failed count falls into the catch below and FAILS CLOSED.
+        const recent = await quota.countRecentReservations(key, now - burstWindowMs, burstMax);
+        if (recent >= burstMax) return { reason: 'rate-burst', message: BURST_MESSAGE };
         const daily = dayWindow(now);
         const plan = await allowanceWindow(allowance, key, now);
         reservation = await quota.reserve({

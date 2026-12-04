@@ -186,6 +186,7 @@ function brokenQuota(): DurablePersistence['quota'] {
     markReconciliationRequired: fail,
     finalizeReconciliation: fail,
     reservationByRequestKey: fail,
+    countRecentReservations: fail,
     getBucket: fail,
     latestBucket: fail,
   } as unknown as DurablePersistence['quota'];
@@ -247,6 +248,7 @@ test('a settle failure falls back to the reconciliation path and never throws at
     },
     finalizeReconciliation: async () => false,
     reservationByRequestKey: async () => null,
+    countRecentReservations: async () => 0,
     getBucket: async () => null,
     latestBucket: async (): Promise<QuotaBucket | null> => null,
   } as unknown as DurablePersistence['quota'];
@@ -300,4 +302,91 @@ test('owner rule (1 Dec 2026): the allowance bucket is the window anchored at th
   });
   assert.equal(day?.reservedCount, 1);
   assert.equal(fake.tables['checker_usage_reservations']?.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// L-04 (4 Dec 2026): the burst window is shared through the database, not per process
+// ---------------------------------------------------------------------------
+
+test('L-04: two independent store instances share one burst window — the sixth start in 60 s is refused', async () => {
+  // Two adapters over ONE fake database = two function instances. Before L-04 each store kept
+  // its own memory window, so instance B would have admitted its first check no matter how many
+  // instance A had just started. This test fails against the per-process guard.
+  const { persistence } = wired();
+  const instanceA = createDurableUsageStore({ quota: persistence.quota, newId: idSource('a') });
+  const instanceB = createDurableUsageStore({ quota: persistence.quota, newId: idSource('b') });
+
+  // Five starts spread across the two instances inside one window.
+  assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW), null);
+  assert.equal(await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 1_000), null);
+  assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 2_000), null);
+  assert.equal(await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 3_000), null);
+  assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 4_000), null);
+
+  // The sixth — on the instance that has only seen TWO of the five — must still be refused.
+  const denial = await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 5_000);
+  assert.equal(denial?.reason, 'rate-burst', 'the window is the database\'s, not this process\'s');
+  assert.match(denial?.message ?? '', /too many checks/i);
+
+  // And the refusal created nothing.
+  const day = await persistence.quota.getBucket({
+    subjectKey: SUBJECT, periodKind: 'daily', periodStart: Date.UTC(2026, 10, 27),
+  });
+  assert.equal(day?.reservedCount, 5, 'the denied sixth start reserved nothing');
+});
+
+test('L-04: the shared window slides — a start older than 60 s no longer counts', async () => {
+  const { persistence } = wired();
+  const instanceA = createDurableUsageStore({ quota: persistence.quota, newId: idSource('a') });
+  const instanceB = createDurableUsageStore({ quota: persistence.quota, newId: idSource('b') });
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + i), null);
+  }
+  // 60 s after the FIRST start: it has left the window, so one slot is open again — for B too.
+  assert.equal(await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 60_000), null);
+  // At the SAME instant the window is full again (starts at +1..+4 and +60000): refused.
+  const denial = await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 60_000);
+  assert.equal(denial?.reason, 'rate-burst');
+});
+
+test('L-04: released and failed checks still count — the guard watches STARTS, not completions', async () => {
+  const { persistence } = wired();
+  const instanceA = createDurableUsageStore({ quota: persistence.quota, burstMax: 2, newId: idSource('a') });
+  const instanceB = createDurableUsageStore({ quota: persistence.quota, burstMax: 2, newId: idSource('b') });
+
+  assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW), null);
+  await instanceA.releaseCheck({ key: SUBJECT }, 'unavailable', NOW + 100); // provider failed
+  assert.equal(await instanceA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 200), null);
+  await instanceA.recordCompletion({ key: SUBJECT }, NOW + 300); // completed
+
+  // Both reservations are settled, yet both STARTED inside the window: B must be refused.
+  const denial = await instanceB.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + 400);
+  assert.equal(denial?.reason, 'rate-burst', 'settling a reservation does not reopen the burst window');
+});
+
+test('L-04: a failed shared count fails closed, exactly like a failed reserve', async () => {
+  const codes: string[] = [];
+  const quota = {
+    countRecentReservations: async () => { throw new Error('count unreachable'); },
+    reserve: async () => { throw new Error('must not be reached'); },
+  } as unknown as DurablePersistence['quota'];
+  const store = createDurableUsageStore({ quota, newId: idSource(), onDiagnostic: c => codes.push(c) });
+
+  const denial = await store.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW);
+  assert.equal(denial?.reason, 'usage-unavailable', 'no shared count, no check');
+  assert.deepEqual(codes, ['admit-unavailable']);
+});
+
+test('L-04: another subject\'s reservations never fill this subject\'s window', async () => {
+  const { persistence } = wired();
+  const other = '22222222-2222-4222-8222-222222222222';
+  const storeA = createDurableUsageStore({ quota: persistence.quota, newId: idSource('a') });
+  const storeB = createDurableUsageStore({ quota: persistence.quota, newId: idSource('b') });
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(await storeA.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW + i), null);
+  }
+  // The other subject starts fresh: the window is per subject, shared across instances.
+  assert.equal(await storeB.admitCheck({ key: other, allowance: GUARDIAN }, NOW + 10), null);
 });
