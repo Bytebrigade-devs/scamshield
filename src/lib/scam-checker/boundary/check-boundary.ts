@@ -156,7 +156,13 @@ export interface EntitlementPort {
   getEntitlement(session: unknown): EntitlementSnapshot | null;
 }
 
-export type UsageDenialReason = 'quota-monthly' | 'quota-daily' | 'rate-burst' | 'usage-unavailable';
+export type UsageDenialReason =
+  | 'quota-monthly'
+  | 'quota-daily'
+  | 'rate-burst'
+  /** L-03 (4 Dec 2026): the SERVICE's provider-spend cap refused, not the caller's quota. */
+  | 'budget'
+  | 'usage-unavailable';
 
 export interface UsageDenial {
   reason: UsageDenialReason;
@@ -484,7 +490,11 @@ export async function runCheck(request: CheckRequest, deps: CheckDeps): Promise<
   const denial = await deps.usage.admitCheck({ key: snapshot.subjectKey, allowance: access.allowance }, now);
   if (denial !== null) {
     if (denial.reason === 'rate-burst') return rejected('rate-denied', denial.message);
-    if (denial.reason === 'usage-unavailable') return rejected('usage-unavailable', denial.message);
+    // A spend refusal is operationally identical to "not now, try later", and the message names the
+    // real cause. It deliberately does NOT read as a quota denial, which would blame the caller.
+    if (denial.reason === 'usage-unavailable' || denial.reason === 'budget') {
+      return rejected('usage-unavailable', denial.message);
+    }
     return rejected('quota-denied', denial.message);
   }
 

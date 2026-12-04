@@ -147,11 +147,16 @@ export function createFakeSupabase(): FakeSupabase {
     const allowanceUsed = Number(allowance.completed_count) + Number(allowance.reserved_count);
     if (dailyUsed >= dailyLimit || allowanceUsed >= allowanceLimit) return null;
 
-    daily.reserved_count = Number(daily.reserved_count) + 1;
-    allowance.reserved_count = Number(allowance.reserved_count) + 1;
-
+    // Budget admission mirrors 0002 exactly: the bucket is created empty, the trusted limit and
+    // window are refreshed, currency is immutable, and the cap is CUMULATIVE (settled spend counts
+    // too). All of it is checked BEFORE any quota counter moves, because the SQL returns NULL before
+    // the mutation block — otherwise a refused admission would still consume quota in the double.
+    // Values are compared at numeric(20,8) precision, the column type, so float drift cannot make a
+    // check that exactly fills the budget look over it.
+    const r8 = (value: number): number => Math.round(value * 1e8) / 1e8;
     const budget = args.p_budget as Row | null;
     let budgetId: string | null = null;
+    let budgetBucket: Row | null = null;
     if (budget) {
       const found = tables[M4_TABLES.budgetBuckets]!.find((row) =>
         row.budget_key === budget.budget_key && row.period_start === budget.period_start);
@@ -159,13 +164,26 @@ export function createFakeSupabase(): FakeSupabase {
         const created: Row = {
           id: uuid(), budget_key: budget.budget_key, period_start: budget.period_start,
           period_end: budget.period_end, currency: budget.currency,
-          limit_amount: budget.limit_amount, reserved_amount: budget.reserved_amount,
+          limit_amount: budget.limit_amount, reserved_amount: 0,
           spent_amount: 0, updated_at: iso(STAMP),
         };
         tables[M4_TABLES.budgetBuckets]!.push(created);
         return created;
       })();
+      if (String(bucket.currency) !== String(budget.currency)) return null;
+      bucket.limit_amount = budget.limit_amount;
+      bucket.period_end = budget.period_end;
+      const requested = Number(budget.reserved_amount);
+      const committed = r8(Number(bucket.spent_amount) + Number(bucket.reserved_amount));
+      if (r8(committed + requested) > r8(Number(budget.limit_amount))) return null;
       budgetId = String(bucket.id);
+      budgetBucket = bucket;
+    }
+
+    daily.reserved_count = Number(daily.reserved_count) + 1;
+    allowance.reserved_count = Number(allowance.reserved_count) + 1;
+    if (budgetBucket) {
+      budgetBucket.reserved_amount = r8(Number(budgetBucket.reserved_amount) + Number((budget as Row).reserved_amount));
     }
 
     const row: Row = {

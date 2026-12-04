@@ -173,9 +173,14 @@ export interface CheckServiceOptions {
    */
   usage?: UsagePort;
   /**
-   * Server-construction budget gate. Defaults to the labelled local-harness stub used for
-   * synthetic testing. X-09 (the written funding/cap arrangement) is still open in the product,
-   * so nothing here pretends to enforce a spend cap. Never accepted from an HTTP request.
+   * Server-construction budget gate: the "may we spend at all" flag (X-09). The funding arrangement
+   * and the provider-side cap were recorded on 15 and 19 Nov 2026, and the per-check price was
+   * approved on 4 Dec 2026, so the default below permits — it is not pretending to enforce a cap.
+   *
+   * The CAP is enforced elsewhere, in the usage store: `createDurableUsageStore` reserves
+   * $0.0025 per check against a per-subject monthly budget (see `provider-spend.ts` and L-03).
+   * Keeping the two separate is deliberate — this port is synchronous and answers a policy
+   * question, while the reservation needs a database round trip. Never accepted from a request.
    */
   budget?: BudgetPort;
   /**
