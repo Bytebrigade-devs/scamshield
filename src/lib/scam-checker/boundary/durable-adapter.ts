@@ -650,6 +650,20 @@ export function createDurableAdapter(
         return rows[0] ? fromReservationRow(rows[0]) : null;
       },
 
+      async countRecentReservations(subjectKey, since, cap) {
+        // L-04: the burst window is shared through the reservations table, which already indexes
+        // subject_key. Every state counts — a released check still STARTED in the window. Only
+        // `cap` rows are ever read: the guard needs "at least burstMax", not the exact total.
+        if (!isText(subjectKey, 128) || !Number.isFinite(since) || !Number.isFinite(cap) || cap <= 0) return 0;
+        const rows = await selectRows(`/${M4_TABLES.reservations}`, {
+          subject_key: `eq.${subjectKey.trim()}`,
+          created_at: `gt.${toIso(since)}`,
+          select: 'id',
+          limit: String(Math.floor(cap)),
+        });
+        return Math.min(rows.length, Math.floor(cap));
+      },
+
       async getBucket(key) {
         const rows = await selectRows(`/${M4_TABLES.quotaBuckets}`, {
           subject_key: `eq.${key.subjectKey.trim()}`,

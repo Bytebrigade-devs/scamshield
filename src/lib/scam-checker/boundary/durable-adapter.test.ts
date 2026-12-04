@@ -471,3 +471,41 @@ test('every operation the adapter exposes resolves asynchronously', () => {
   ];
   for (const result of results) assert.ok(result instanceof Promise, 'durable calls must be promises');
 });
+
+// ---------------------------------------------------------------------------
+// L-04 (4 Dec 2026): countRecentReservations — the shared burst window's read
+// ---------------------------------------------------------------------------
+
+test('L-04: countRecentReservations counts only this subject, only after `since`, capped at `cap`', async () => {
+  const fake = createFakeSupabase();
+  const adapter = createDurableAdapter(fake.transport);
+
+  // Three starts for SUBJECT at NOW, NOW+1s, NOW+2s; one for another subject; one old row.
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(await adapter.quota.reserve(reservationInput({ requestKey: `req-c${i}`, now: NOW + i * 1_000 })));
+  }
+  assert.ok(await adapter.quota.reserve(reservationInput({ requestKey: 'req-other', subjectKey: OTHER_SUBJECT, now: NOW })));
+  assert.ok(await adapter.quota.reserve(reservationInput({ requestKey: 'req-old', now: NOW - 120_000 })));
+
+  // Window (NOW-60s, NOW+2s]: the three recent SUBJECT rows; not the other subject, not the old row.
+  assert.equal(await adapter.quota.countRecentReservations(SUBJECT, NOW - 60_000, 10), 3);
+  // Exactly-at-since is OUT (gt, matching the store's `now - t < window` rule).
+  assert.equal(await adapter.quota.countRecentReservations(SUBJECT, NOW, 10), 2);
+  // The cap bounds the read: "at least 2" is all a burstMax=2 guard needs.
+  assert.equal(await adapter.quota.countRecentReservations(SUBJECT, NOW - 60_000, 2), 2);
+  // Another subject's window is its own.
+  assert.equal(await adapter.quota.countRecentReservations(OTHER_SUBJECT, NOW - 60_000, 10), 1);
+  // Invalid input reads zero rather than throwing.
+  assert.equal(await adapter.quota.countRecentReservations(SUBJECT, NOW - 60_000, 0), 0);
+  assert.equal(await adapter.quota.countRecentReservations('', NOW - 60_000, 5), 0);
+});
+
+test('L-04: settled reservations still count — the window watches starts, not outcomes', async () => {
+  const fake = createFakeSupabase();
+  const adapter = createDurableAdapter(fake.transport);
+  const reservation = await adapter.quota.reserve(reservationInput());
+  assert.ok(reservation);
+  assert.equal(await adapter.quota.settle(reservation.id, { analysisStatus: 'unavailable' }, NOW + 500), true);
+  assert.equal(await adapter.quota.countRecentReservations(SUBJECT, NOW - 60_000, 5), 1,
+    'a released check still started inside the window');
+});
