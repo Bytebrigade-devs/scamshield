@@ -435,7 +435,57 @@ test('L-03: a completed check converts the reservation into spend, exactly once'
   assert.equal(bucket?.spentAmount, 0.0025, 'the reserved amount is what was settled');
 });
 
-test('L-03: a failed check returns its spend hold — a broken check never costs the budget', async () => {
+test('D-06: a limited check settles its spend at ZERO — no provider call was made, and no hold is stranded', async () => {
+  // `limited` is reached when the provider was never called: the budget port denied the live call,
+  // or the provider was unconfigured (check-boundary step 5). Nothing was billed, so the actual
+  // spend is known exactly: zero. Before this fix, such a check left its $0.0025 held for good,
+  // because 0002 refuses a non-completed settlement without a reported charge and nothing in the
+  // app ever finalised a reconciliation.
+  const { fake, persistence, store } = wiredWithSpend();
+  const usage = store();
+  await usage.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW);
+  await usage.releaseCheck({ key: SUBJECT }, 'limited', NOW + 500);
+
+  const bucket = await persistence.budget.getBucket({
+    budgetKey: `m4-provider-spend:${SUBJECT}`, periodStart: Date.UTC(2026, 10, 1),
+  });
+  assert.equal(bucket?.reservedAmount, 0, 'the hold is released');
+  assert.equal(bucket?.spentAmount, 0, 'a check that never called the provider costs nothing');
+
+  const reservation = await persistence.quota.reservationByRequestKey('req-0001');
+  assert.equal(reservation?.state, 'released', 'settled, not left needing reconciliation');
+  assert.equal(reservation?.outcomeStatus, 'limited');
+  assert.equal(reservation?.actualAmount, 0, 'the recorded charge is the known zero');
+  assert.equal(
+    (fake.tables['checker_usage_reservations']?.[0]?.state),
+    'released',
+    'the row was closed by settlement — no reconciliation queue is created',
+  );
+});
+
+test('D-06: an unavailable check settles the ceiling — the call happened, and the hold is closed not stranded', async () => {
+  // `unavailable` is reached AFTER the provider was called: a transport failure, or output that
+  // failed validation (check-boundary steps 6). Tokens may well have been spent, and the exact
+  // figure is unknown, so the settlement records the recorded ceiling ($0.0025) rather than
+  // guessing low. The point of the fix is that it settles at all: a stranded hold blocks the cap
+  // forever with no way to close it from the app.
+  const { persistence, store } = wiredWithSpend();
+  const usage = store();
+  await usage.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW);
+  await usage.releaseCheck({ key: SUBJECT }, 'unavailable', NOW + 500);
+
+  const bucket = await persistence.budget.getBucket({
+    budgetKey: `m4-provider-spend:${SUBJECT}`, periodStart: Date.UTC(2026, 10, 1),
+  });
+  assert.equal(bucket?.reservedAmount, 0, 'nothing stays held');
+  assert.equal(bucket?.spentAmount, 0.0025, 'the ceiling is settled, so spend is never understated');
+
+  const reservation = await persistence.quota.reservationByRequestKey('req-0001');
+  assert.equal(reservation?.state, 'released');
+  assert.equal(reservation?.actualAmount, 0.0025);
+});
+
+test('L-03: a failed check closes its spend hold at the recorded ceiling, so the budget is never left stranded', async () => {
   const { persistence, store } = wiredWithSpend();
   const usage = store();
   await usage.admitCheck({ key: SUBJECT, allowance: GUARDIAN }, NOW);
@@ -445,7 +495,7 @@ test('L-03: a failed check returns its spend hold — a broken check never costs
     budgetKey: `m4-provider-spend:${SUBJECT}`, periodStart: Date.UTC(2026, 10, 1),
   });
   assert.equal(bucket?.reservedAmount, 0);
-  assert.equal(bucket?.spentAmount, 0.0025, 'settlement keeps the reserved amount; it is not refunded');
+  assert.equal(bucket?.spentAmount, 0.0025, 'the ceiling is settled and the hold released');
 });
 
 test('L-03: when real spend outruns the estimate, the refusal names the spend cap — not the caller\'s quota', async () => {
