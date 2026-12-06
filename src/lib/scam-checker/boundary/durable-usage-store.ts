@@ -23,6 +23,12 @@
  *   Honest boundary: count-then-reserve is not one atomic statement, so two instances admitting
  *   in the same instant can still both pass a count of four — the window is shared, the check is
  *   not serialised. Making it atomic needs a SQL change (owner-run), not a code change.
+ * - **A failed check closes its spend hold (D-06, 6 Dec 2026).** 0002 refuses to settle a non-completed
+ *   reservation that carries no reported charge, and nothing in the app finalises a reconciliation — so a failing
+ *   check used to leave its $0.0025 held against the cap for the rest of the window, with no way to close it.
+ *   `releaseCheck` now reports the charge the exit actually knows: `limited` → **0** (the provider was never
+ *   called), `unavailable` → **the ceiling** (the call happened — a transport failure or unusable output — and the
+ *   amount is unknown, so it is never guessed low). The hold is released and the spend recorded in both cases.
  * - **No invented limits.** Quotas arrive as an `Allowance` from the confirmed decision record;
  *   an unconfigured limit is refused by the SQL, never treated as unlimited.
  *
@@ -289,10 +295,18 @@ export function createDurableUsageStore(options: DurableUsageOptions): UsagePort
       const reservationId = shiftPending(subject.key);
       if (reservationId === null) return;
       const status = terminalStatus ?? 'unavailable';
+      // D-06 (6 Dec 2026): report the charge this exit knows, so the spend hold is SETTLED instead
+      // of stranded. 0002 refuses a non-completed settlement that carries no amount, and nothing in
+      // the app ever finalises a reconciliation — so before this, a failed check held its $0.0025
+      // against the cap for the rest of the window with no way to close it.
+      //   limited    = the provider was never called (budget port denied, or unconfigured): zero.
+      //   unavailable = the call DID happen (transport failure, or output that failed validation):
+      //                 the amount is unknown, so settle the recorded ceiling. Never guess low.
+      const actualSpend = status === 'limited' ? 0 : PROVIDER_COST_PER_CHECK_USD;
       // The boundary passes its clock; the epoch-ms fallback exists only for direct callers.
       const at = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
       try {
-        const settled = await quota.settle(reservationId, { analysisStatus: status }, at);
+        const settled = await quota.settle(reservationId, { analysisStatus: status, actualSpend }, at);
         if (settled) return;
       } catch {
         /* fall through */

@@ -22,7 +22,10 @@
  * - It does not approve spend. The owner approved the per-check amount on 4 Dec 2026; the written funding arrangement and the
  *   provider-side cap were already recorded (15 Nov, closed 19 Nov). This module only gives the gate a number to reserve.
  * - It does not settle actual cost. Settlement keeps using the reserved amount unless an actual figure is supplied — an
- *   under-count is impossible, an over-count is bounded by the reservation.
+ *   under-count is impossible, an over-count is bounded by the reservation. **Since D-06 (6 Dec 2026) an actual figure IS
+ *   supplied on the two non-completed exits**, because 0002 refuses to settle them without one and nothing in the app
+ *   finalises a reconciliation: `limited` settles at 0 (the provider was never called) and `unavailable` settles at this
+ *   ceiling (the call happened, the amount is unknown). The hold is therefore closed, never stranded.
  * - It does not round to money-precision: values are cents-of-a-cent and PostgreSQL stores them as `numeric(20,8)`.
  *
  * Runner: Node built-in `node --test` (zero dependencies) — M4-19/X-06 convention.

@@ -203,6 +203,15 @@ export function createFakeSupabase(): FakeSupabase {
     if (!reservation || reservation.state !== 'reserved') return false; // exactly once
     const status = String(args.p_status);
     if (!['completed', 'limited', 'unavailable'].includes(status)) return false;
+    // Mirrors 0002: an uncertain provider charge is never guessed. With spend held and a
+    // non-completed outcome, settlement needs a reported amount — otherwise the caller must
+    // reconcile. The double used to accept this and charge the reservation, which made the
+    // failure path test something the database refuses.
+    if (
+      reservation.budget_bucket_id !== null
+      && status !== 'completed'
+      && (args.p_actual_spend === null || args.p_actual_spend === undefined)
+    ) return false;
 
     const daily = tables[M4_TABLES.quotaBuckets]!.find((row) => row.id === reservation.daily_bucket_id)!;
     const allowance = tables[M4_TABLES.quotaBuckets]!.find((row) => row.id === reservation.allowance_bucket_id)!;

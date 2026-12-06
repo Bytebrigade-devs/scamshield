@@ -341,6 +341,44 @@ test('settlement is exactly once, and only completed consumes quota', async () =
   assert.equal(bucket?.reservedCount, 0, 'both reservations were released');
 });
 
+test('a non-completed settlement with no reported charge is REFUSED while spend is held — mirrors 0002', async () => {
+  // The double used to accept this settlement and quietly charge the reserved amount. The real
+  // `m4_settle_check` REFUSES it (`budget_bucket_id IS NOT NULL AND p_status <> 'completed' AND
+  // p_actual_spend IS NULL`), which is what pushes the check path into reconciliation. A double
+  // that permits what the SQL refuses makes every test of the failure path fiction, so it now
+  // mirrors the refusal.
+  const fake = createFakeSupabase();
+  const adapter = createDurableAdapter(fake.transport);
+  const budgetKey = 'provider-budget';
+  const reservation = await adapter.quota.reserve(reservationInput({
+    requestKey: 'req-uncertain',
+    budget: {
+      bucket: { budgetKey, periodStart: MONTH_START },
+      periodEnd: MONTH_END, currency: 'USD', limitAmount: 15, reservedAmount: 0.01,
+    },
+  }));
+  assert.ok(reservation);
+
+  assert.equal(
+    await adapter.quota.settle(reservation.id, { analysisStatus: 'limited' }, NOW),
+    false,
+    '0002 refuses to guess an uncertain charge, so the double must refuse too',
+  );
+  const held = await adapter.budget.getBucket({ budgetKey, periodStart: MONTH_START });
+  assert.equal(held?.reservedAmount, 0.01, 'a refused settlement mutates nothing — the hold is still held');
+  assert.equal(held?.spentAmount, 0);
+
+  // A KNOWN charge is accepted, and the hold is replaced by it rather than left behind.
+  assert.equal(
+    await adapter.quota.settle(reservation.id, { analysisStatus: 'limited', actualSpend: 0 }, NOW),
+    true,
+    'a reported charge is settled, which is how a proven-zero or ceiling amount closes the hold',
+  );
+  const closed = await adapter.budget.getBucket({ budgetKey, periodStart: MONTH_START });
+  assert.equal(closed?.reservedAmount, 0, 'the hold is released, not stranded');
+  assert.equal(closed?.spentAmount, 0, 'the reported charge is what was recorded');
+});
+
 test('an uncertain provider charge is settled after reconciliation, not guessed', async () => {
   const fake = createFakeSupabase();
   const adapter = createDurableAdapter(fake.transport);
