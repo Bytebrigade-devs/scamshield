@@ -101,10 +101,12 @@ export default function AdminSidebar() {
           <span className="text-sm font-semibold text-slate-900">{adminName}</span>
           <span className="w-2 h-2 rounded-full bg-emerald-500" title="Online"></span>
         </div>
-        <div className="text-[11px] text-slate-400 mt-0.5">Synthetic data only</div>
+        <div className="text-[11px] text-slate-400 mt-0.5">
+          {process.env.NEXT_PUBLIC_M5_MODE === "backend" ? "Verified staff session" : "Synthetic data only"}
+        </div>
 
         {/* Interactive Role Switcher for Presentation & Viva */}
-        <div className="mt-3 pt-2 border-t border-slate-200">
+        {process.env.NEXT_PUBLIC_M5_MODE !== "backend" && <div className="mt-3 pt-2 border-t border-slate-200">
           <label htmlFor="role-select" className="text-[11px] font-medium text-slate-600 block mb-1">
             Simulate Role:
           </label>
@@ -118,7 +120,7 @@ export default function AdminSidebar() {
             <option value="support">Support admin (Role limits)</option>
             <option value="none">No admin role (Deny view)</option>
           </select>
-        </div>
+        </div>}
       </div>
     </aside>
   );

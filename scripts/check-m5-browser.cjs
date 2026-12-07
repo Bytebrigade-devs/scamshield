@@ -20,6 +20,7 @@ const audit = {
 const calls = [];
 const preview = process.argv.includes("--preview");
 const cloudPreview = process.argv.includes("--cloud-preview");
+const threadMessages = [];
 const ticket = {
   id, ticket_number: "SUP-001", user_email: "directory@example.test", subject: "Synthetic support request",
   category: "Billing", status: "Open", priority: "Medium", created_at: new Date().toISOString(),
@@ -33,10 +34,11 @@ function stubSupabase() {
     };
     const support = req.headers.authorization === "Bearer test-support";
     if (req.url === "/auth/v1/user") {
-      if (!support && req.headers.authorization !== "Bearer test-admin") {
+      const customer = req.headers.authorization === "Bearer test-customer";
+      if (!support && !customer && req.headers.authorization !== "Bearer test-admin") {
         return send(401, { message: "Invalid local test session" });
       }
-      return send(200, { id, app_metadata: { role: support ? "support" : "admin" }, user_metadata: {} });
+      return send(200, { id, app_metadata: { role: customer ? "none" : support ? "support" : "admin" }, user_metadata: {} });
     }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -70,6 +72,21 @@ function stubSupabase() {
       return send(200, rpc === "m5_signup_report" ? signups : {
         signups, subscriptions: { guardian: 1, sentinel: 0, aegis: 0 },
       });
+    }
+    if (rpc === "m5_moderate_subscription") {
+      if (req.headers.authorization !== "Bearer local-test-service") return send(403, { code: "42501" });
+      return send(200, body.p_permitted ? "updated" : "denied");
+    }
+    if (rpc === "m5_open_ticket") return send(200, id);
+    if (rpc === "m5_my_tickets") return send(200, [{ id, subject: "Customer test", status: "Open" }]);
+    if (rpc === "m5_product_metrics") return send(200, {
+      checker: { count: 8, groups: [] }, billing: { count: 1, totalLkr: 990 },
+    });
+    if (rpc === "m5_support_thread") return send(200, threadMessages);
+    if (rpc === "m5_reply_ticket") {
+      threadMessages.push({ id: `${id}-${threadMessages.length}`, author_type: body.p_staff ? "staff" : "customer", body: body.p_body, created_at: new Date().toISOString() });
+      if (body.p_staff) ticket.status = "In Progress";
+      return send(200, id);
     }
     if (rpc === "m5_list_support_tickets") {
       return send(200, !body.p_status || body.p_status === ticket.status ? [ticket] : []);
@@ -111,13 +128,18 @@ function previewGateway(appUrl) {
       outgoing.writeHead(302, { Location: "/admin" }).end();
       return;
     }
-    if (path === "/download/scamshield-m5.bundle" && incoming.method === "GET" && process.env.M5_PREVIEW_BUNDLE) {
-      const stream = createReadStream(process.env.M5_PREVIEW_BUNDLE);
+    const bundle = path === "/download/scamshield-m5.bundle";
+    const handoff = path === "/download/M5-TECHNICAL-HANDOFF.md";
+    const download = bundle ? process.env.M5_PREVIEW_BUNDLE : handoff ? process.env.M5_PREVIEW_HANDOFF : null;
+    if (incoming.method === "GET" && download) {
+      const stream = createReadStream(download);
       stream.once("error", () => outgoing.writeHead(404).end());
       stream.once("open", () => {
         outgoing.writeHead(200, {
           "Content-Type": "application/octet-stream",
-          "Content-Disposition": 'attachment; filename="scamshield-m5.bundle"',
+          "Content-Disposition": bundle
+            ? 'attachment; filename="scamshield-m5.bundle"'
+            : 'attachment; filename="M5-TECHNICAL-HANDOFF.md"',
           "Cache-Control": "no-store",
         });
         stream.pipe(outgoing);
@@ -169,6 +191,7 @@ async function run() {
       ...process.env,
       NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stub.address().port}`,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-test-key",
+      SUPABASE_SERVICE_ROLE_KEY: "local-test-service",
       NEXT_TELEMETRY_DISABLED: "1",
       M5_SYNTHETIC_PREVIEW: "1",
     },
@@ -270,9 +293,32 @@ async function run() {
     assert.match(overviewCsv, /Signups total/);
     assert.match(overviewCsv, /Estimated monthly revenue/);
 
+    const moderation = `${appUrl}/api/admin/users/${id}/suspend`;
+    assert.equal((await context.request.post(moderation, { data: {} })).status(), 400);
+    assert.equal((await context.request.post(moderation, { data: { reason: "Local moderation test" } })).status(), 200);
+    assert(calls.some(({ rpc, body }) => rpc === "m5_moderate_subscription" &&
+      body.p_actor === id && body.p_permitted === true));
+    await context.addCookies([{ name: "scamshield_access_token", value: "test-support", url: appUrl }]);
+    assert.equal((await context.request.post(moderation, { data: { reason: "Denied" } })).status(), 403);
+    await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
+
+    const supportApi = `${appUrl}/api/support/tickets`;
+    assert.equal((await context.request.get(supportApi)).status(), 401);
+    const customerHeaders = { Authorization: "Bearer test-customer" };
+    const opened = await context.request.post(supportApi, {
+      headers: customerHeaders, data: { subject: "Customer test", category: "General", body: "Help, please" },
+    });
+    assert.equal(opened.status(), 201);
+    assert.equal((await opened.json()).id, id);
+    assert.equal((await context.request.get(supportApi, { headers: customerHeaders })).status(), 200);
+    assert.equal((await context.request.post(`${supportApi}/${id}/messages`, {
+      headers: customerHeaders, data: { body: "Customer follow-up" },
+    })).status(), 201);
     await page.goto(`${appUrl}/admin/support-inbox`);
     await expect(page.getByText("Synthetic support request").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send reply" })).toBeDisabled();
+    await page.getByPlaceholder("Write a reply...").fill("Local in-app reply");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(page.getByText("Local in-app reply", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Mark resolved" }).click();
     await expect(page.getByText("No tickets match these filters.")).toBeVisible();
     await page.getByRole("main").getByRole("combobox").first().selectOption("Resolved");

@@ -101,12 +101,36 @@ export default function AdminUsersPage() {
     setIsReactivateModalOpen(true);
   };
 
+  const [moderating, setModerating] = useState(false);
+  async function applyModeration(id: string, action: "suspend" | "reactivate") {
+    setModerating(true);
+    setModalError("");
+    try {
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(id)}/${action}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: modalReason }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        setModalError(data?.error ?? "Could not update the subscription.");
+        return;
+      }
+      setIsSuspendModalOpen(false);
+      setIsReactivateModalOpen(false);
+      setRetry((value) => value + 1);
+    } catch {
+      setModalError("Could not update the subscription.");
+    } finally {
+      setModerating(false);
+    }
+  }
+
   const handleConfirmSuspend = () => {
-    if (adminBackendMode || !selectedUser) return;
+    if (!selectedUser) return;
     if (!modalReason.trim()) {
       setModalError("A reason is required to suspend an account.");
       return;
     }
+    if (adminBackendMode) return void applyModeration(selectedUser.id, "suspend");
     const res = suspendUser(selectedUser.id, modalReason);
     if (!res.success) {
       setModalError(res.error || "Failed to suspend account");
@@ -116,11 +140,12 @@ export default function AdminUsersPage() {
   };
 
   const handleConfirmReactivate = () => {
-    if (adminBackendMode || !selectedUser) return;
+    if (!selectedUser) return;
     if (!modalReason.trim()) {
       setModalError("A reason is required to reactivate an account.");
       return;
     }
+    if (adminBackendMode) return void applyModeration(selectedUser.id, "reactivate");
     const res = reactivateUser(selectedUser.id, modalReason);
     if (!res.success) {
       setModalError(res.error || "Failed to reactivate account");
@@ -149,7 +174,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Users</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {adminBackendMode ? "Search and review account records. Moderation is pending." : "Search, review and manage accounts. Synthetic data only."}
+            {adminBackendMode ? "Review account records and moderate scam-check access." : "Search, review and manage accounts. Synthetic data only."}
           </p>
         </div>
 
@@ -382,14 +407,12 @@ export default function AdminUsersPage() {
             </div>
 
             {/* Suspend / Reactivate Action Buttons */}
-            {adminBackendMode ? (
-              <p className="text-xs text-slate-500">Account suspension and reactivation are unavailable.</p>
-            ) : <>
             <div className="space-y-2 pt-2">
               {selectedUser.status === "Suspended" ? (
                 <>
                   <button
                     onClick={handleOpenReactivate}
+                    disabled={adminBackendMode && currentRole !== "admin"}
                     className="w-full py-2.5 px-4 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold transition shadow-sm"
                   >
                     Reactivate account
@@ -437,19 +460,18 @@ export default function AdminUsersPage() {
             <p className="text-[11px] text-slate-400 text-center">
               Suspending asks for a reason and is recorded in the audit log.
             </p>
-            </>}
           </div>
         )}
       </div>
 
       {/* Page 13: Suspend User Modal */}
-      {!adminBackendMode && isSuspendModalOpen && selectedUser && (
+      {isSuspendModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div>
               <h3 className="text-xl font-bold text-slate-900">Suspend {selectedUser.name}?</h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                This account loses access immediately. Vault data is not deleted. You can reactivate the account later.
+                {adminBackendMode ? "New scam checks are blocked. Login and read-only history remain available." : "This account loses access immediately. Vault data is not deleted. You can reactivate the account later."}
               </p>
             </div>
 
@@ -483,6 +505,7 @@ export default function AdminUsersPage() {
               <button
                 type="button"
                 onClick={handleConfirmSuspend}
+                disabled={moderating}
                 className="px-4 py-2 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-sm font-medium transition"
               >
                 Suspend account
@@ -493,13 +516,13 @@ export default function AdminUsersPage() {
       )}
 
       {/* Page 14: Reactivate User Modal */}
-      {!adminBackendMode && isReactivateModalOpen && selectedUser && (
+      {isReactivateModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div>
               <h3 className="text-xl font-bold text-slate-900">Reactivate {selectedUser.name}?</h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                This account regains access to its plan and tools right away. Vault data was kept while the account was suspended.
+                {adminBackendMode ? "Scam-check access is restored only if the saved original subscription is still valid." : "This account regains access to its plan and tools right away. Vault data was kept while the account was suspended."}
               </p>
             </div>
 
@@ -533,6 +556,7 @@ export default function AdminUsersPage() {
               <button
                 type="button"
                 onClick={handleConfirmReactivate}
+                disabled={moderating}
                 className="px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-medium transition"
               >
                 Reactivate account

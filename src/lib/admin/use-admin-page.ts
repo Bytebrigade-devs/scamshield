@@ -13,7 +13,7 @@ export function useAdminPage<T>(path: string, field: string, revision = 0): Page
   const key = `${path}#${revision}`;
 
   useEffect(() => {
-    if (!adminBackendMode) return;
+    if (!adminBackendMode || !path) return;
     const controller = new AbortController();
     const save = (result: PageResult<T>) => {
       if (!controller.signal.aborted) setLoaded({ key, result });

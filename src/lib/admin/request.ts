@@ -25,7 +25,7 @@ export async function requireAdminStaff(request: NextRequest) {
   if (!canAccessAdminArea(role)) {
     return { response: adminResponse({ error: "Verified staff role required.", code: "UNAUTHORIZED_ADMIN_ROLE" }, 403) };
   }
-  return { db: auth.db, role };
+  return { db: auth.db, role, userId: auth.user.id };
 }
 
 export function isCrossOrigin(request: NextRequest) {

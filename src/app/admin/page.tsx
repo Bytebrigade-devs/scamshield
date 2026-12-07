@@ -16,6 +16,7 @@ type SubscriptionOverview = {
   activeSubscribers: number;
   activeSubscribersByPlan: { sentinel: number; guardian: number; aegis: number };
   mockMonthlyRevenueLkr: number;
+  product?: { checker: { count: number } | null; billing: { count: number; totalLkr: number } | null };
 };
 
 type OverviewState =
@@ -35,6 +36,7 @@ export default function AdminOverviewPage() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [overview, setOverview] = useState<OverviewState>({ kind: "loading" });
+  const [product, setProduct] = useState<{ days: number; data: SubscriptionOverview["product"] }>();
   const [operations, setOperations] = useState<{
     openSupportRequests: number; auditEventsToday: number;
   } | null>();
@@ -89,7 +91,18 @@ export default function AdminOverviewPage() {
         if (!controller.signal.aborted) setSignups({ days, report: null });
       }
     }
+    async function loadProduct() {
+      try {
+        const response = await fetch(`/api/admin/overview?days=${days}`, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Metrics unavailable");
+        const data: SubscriptionOverview = await response.json();
+        if (!controller.signal.aborted) setProduct({ days, data: data.product });
+      } catch {
+        if (!controller.signal.aborted) setProduct({ days, data: undefined });
+      }
+    }
     void loadSignups();
+    void loadProduct();
     return () => controller.abort();
   }, [days]);
 
@@ -113,6 +126,7 @@ export default function AdminOverviewPage() {
     setExporting(false);
   }
 
+  const productMetrics = product?.days === days ? product.data : undefined;
   const summary = overview.kind === "ready" ? overview.data : null;
   const status = overview.kind === "loading" ? "Loading…" : "Unavailable";
   const integer = new Intl.NumberFormat("en-LK");
@@ -127,7 +141,7 @@ export default function AdminOverviewPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Overview</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {useBackend
-              ? "Signup, subscription and available operations counts use the backend. Scam-check figures are synthetic."
+              ? "Signup, subscription and available operations counts use the backend. The weekly checker chart remains a synthetic preview."
               : "Synthetic data only. Last 30 days (Sep 21 to Oct 20, 2026)."}
           </p>
         </div>
@@ -204,7 +218,9 @@ export default function AdminOverviewPage() {
           </div>
           <div className="text-xs text-slate-500 mt-1">
             {useBackend
-              ? "Estimated at monthly list prices for current paid plans"
+              ? (productMetrics?.billing
+                ? `Monthly list-price estimate. Recorded simulated payments for ${days} days: LKR ${integer.format(productMetrics.billing.totalLkr)} (${productMetrics.billing.count}).`
+                : "Monthly list-price estimate. Simulated payment totals unavailable.")
               : "25 × 990 + 10 × 490 + 5 × 1,990, simulated"}
           </div>
         </div>
@@ -212,8 +228,8 @@ export default function AdminOverviewPage() {
         {/* Card 4: Scam checks */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Scam checks</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">900</div>
-          <div className="text-xs text-slate-500 mt-1">Counts only, never message text</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{useBackend ? productMetrics?.checker?.count ?? (product?.days === days ? "Unavailable" : "Loading…") : 900}</div>
+          <div className="text-xs text-slate-500 mt-1">{useBackend ? `Retained checks in the last ${days} days` : "Counts only, never message text"}</div>
         </div>
       </div>
 

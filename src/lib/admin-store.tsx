@@ -27,6 +27,8 @@ import {
   generateAuditCsv,
 } from "./csv-export";
 
+const backendMode = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+
 interface AdminContextType {
   currentRole: AdminRole;
   setCurrentRole: (role: AdminRole) => void;
@@ -56,7 +58,7 @@ export function AdminProvider({
   initialRole?: AdminRole;
 }) {
   const [currentRole, setCurrentRoleState] = useState<AdminRole>(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_role_v3");
       if (saved === "admin" || saved === "support" || saved === "none") {
         return saved as AdminRole;
@@ -66,6 +68,7 @@ export function AdminProvider({
   });
 
   const setCurrentRole = (role: AdminRole) => {
+    if (backendMode) return;
     setCurrentRoleState(role);
     if (typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_role_v3", role);
@@ -324,7 +327,7 @@ export function AdminProvider({
   return (
     <AdminContext.Provider
       value={{
-        currentRole,
+        currentRole: backendMode ? initialRole : currentRole,
         setCurrentRole,
         adminName,
         adminEmail,

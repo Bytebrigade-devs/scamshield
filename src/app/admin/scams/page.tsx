@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { initialScamCategories } from "@/lib/seed-data";
 
 const dailyVolume = [
@@ -13,7 +13,26 @@ const dailyVolume = [
   { day: "Oct 18", count: 85 },
 ];
 
+const backend = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+type Checker = { count: number; groups: { category: string; analysisStatus: string; count: number }[] };
+
 export default function ScamIntelligencePage() {
+  const [checker, setChecker] = useState<Checker | null>();
+  useEffect(() => {
+    if (!backend) return;
+    const controller = new AbortController();
+    fetch("/api/admin/overview?days=30", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => response.ok ? (await response.json()).product?.checker : null)
+      .then((data) => { if (!controller.signal.aborted) setChecker(data ?? null); })
+      .catch(() => { if (!controller.signal.aborted) setChecker(null); });
+    return () => controller.abort();
+  }, []);
+  const categories = backend ? initialScamCategories.map((item) => {
+    const count = checker?.groups.filter((group) => group.category === item.code)
+      .reduce((sum, group) => sum + group.count, 0) ?? 0;
+    return { ...item, count, percentage: checker?.count ? Number((count / checker.count * 100).toFixed(1)) : 0 };
+  }).sort((a, b) => b.count - a.count) : initialScamCategories;
+  const state = checker === undefined ? "Loading…" : "Unavailable";
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -28,7 +47,7 @@ export default function ScamIntelligencePage() {
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Standardized threat taxonomy breakdown from Module 4 AI evaluations. Zero raw customer messages stored.
+            {backend ? "Aggregated counts of retained checks in the last 30 days. No raw content is included." : "Synthetic taxonomy and trend preview."}
           </p>
         </div>
       </div>
@@ -37,19 +56,19 @@ export default function ScamIntelligencePage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Total checks classified</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">900</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{backend ? checker?.count ?? state : 900}</div>
           <div className="text-xs text-slate-500 mt-1">Categorized under X-13 contract</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Top category</div>
-          <div className="text-3xl font-bold text-teal-700 mt-2">Phishing</div>
-          <div className="text-xs text-slate-500 mt-1">45.5% of submitted checks</div>
+          <div className="text-3xl font-bold text-teal-700 mt-2">{backend ? (checker ? (checker.count ? categories[0].category : "No checks") : state) : "Phishing"}</div>
+          <div className="text-xs text-slate-500 mt-1">{backend ? (checker?.count ? `${categories[0].percentage}% of retained checks` : "Last 30 days") : "45.5% of submitted checks"}</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">High-concern flagged</div>
-          <div className="text-3xl font-bold text-red-600 mt-2">727</div>
+          <div className="text-3xl font-bold text-red-600 mt-2">{backend ? "Unavailable" : "727"}</div>
           <div className="text-xs text-slate-500 mt-1">Triggered security warnings</div>
         </div>
       </div>
@@ -75,13 +94,14 @@ export default function ScamIntelligencePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {initialScamCategories.map((cat) => (
+              {backend && !checker && <tr><td className="px-5 py-4" colSpan={5} role="status">{state}</td></tr>}
+              {(!backend || checker) && categories.map((cat) => (
                 <tr key={cat.code} className="hover:bg-slate-50/70 transition">
                   <td className="px-5 py-3.5 font-semibold text-slate-900">{cat.category}</td>
                   <td className="px-4 py-3.5 text-xs font-mono text-slate-500">{cat.code}</td>
                   <td className="px-4 py-3.5 text-right font-medium text-slate-900">{cat.count}</td>
                   <td className="px-4 py-3.5 text-right font-medium text-teal-700">{cat.percentage}%</td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-red-600">{cat.flaggedHighRisk}</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-red-600">{backend ? "—" : cat.flaggedHighRisk}</td>
                 </tr>
               ))}
             </tbody>
@@ -93,11 +113,11 @@ export default function ScamIntelligencePage() {
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
         <h2 className="text-base font-bold text-slate-900">14-Day evaluation volume trend</h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Spike on Oct 18 (+40% above baseline) triggered automated anomaly alert.
+          {backend ? "Trend and anomaly rules are unavailable." : "Synthetic example of a spike and an anomaly alert."}
         </p>
 
         <div className="mt-6 flex items-end justify-between gap-3 h-36 border-b border-slate-200 pb-2">
-          {dailyVolume.map((item) => (
+          {!backend && dailyVolume.map((item) => (
             <div key={item.day} className="flex-1 flex flex-col items-center gap-1.5">
               <span className={`text-xs font-semibold ${item.count >= 80 ? "text-red-600" : "text-slate-700"}`}>
                 {item.count}

@@ -11,6 +11,11 @@ export async function GET(request: NextRequest) {
   const access = await requireAdminStaff(request);
   if (access.response) return access.response;
 
+  const days = new URL(request.url).searchParams.get("days");
+  if (days !== null && !["7", "30", "90"].includes(days)) {
+    return adminResponse({ error: "Invalid reporting window." }, 400);
+  }
+
   try {
     const { data, error } = await access.db.rpc("m5_active_subscription_mix");
     if (error || !data) return unavailable();
@@ -31,7 +36,13 @@ export async function GET(request: NextRequest) {
       return unavailable();
     }
 
+    const metrics = days === null ? null : await access.db.rpc("m5_product_metrics", { p_days: Number(days) });
+    const product = metrics?.error ? null : metrics?.data;
     return adminResponse({
+      ...(days === null ? {} : { product: {
+        checker: product?.checker ?? null,
+        billing: product?.billing ?? null,
+      } }),
       activeSubscribers,
       activeSubscribersByPlan: { sentinel, guardian, aegis },
       mockMonthlyRevenueLkr,

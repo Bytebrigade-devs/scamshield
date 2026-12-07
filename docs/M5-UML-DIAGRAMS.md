@@ -234,3 +234,31 @@ sequenceDiagram
     API->>DB: Update ticket and append audit entry atomically
     DB-->>Screen: Refresh filtered ticket list
 ```
+
+## Subscription moderation and in-app conversations
+
+```mermaid
+sequenceDiagram
+    actor Administrator
+    participant API as M5 server route
+    participant DB as PostgreSQL
+    participant M2 as Existing entitlement check
+    Administrator->>API: Suspend or restore with a reason
+    API->>API: Verify Auth session and proposed admin permission
+    API->>DB: Call service-only moderation procedure
+    DB->>DB: Recheck actor role and lock subscription
+    DB->>DB: Update M2 status and append audit in one transaction
+    M2->>DB: Read existing subscription status for new checks
+```
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    actor Staff
+    participant DB as Ticket and message procedures
+    Customer->>DB: Submit with verified session
+    DB->>DB: Insert owner ticket and first message atomically
+    Staff->>DB: Reply or resolve with verified staff session
+    DB->>DB: Save staff action and audit entry in one transaction
+    Customer->>DB: Read only their own conversations
+```

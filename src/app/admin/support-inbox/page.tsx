@@ -59,8 +59,45 @@ export default function AdminSupportInboxPage() {
     (adminBackendMode ? backendTickets : supportTickets).find((t) => t.id === selectedTicketId) ||
     filteredTickets[0] || (adminBackendMode ? undefined : supportTickets[0]);
 
-  const handleSendReply = () => {
-    if (adminBackendMode || !replyText.trim() || !selectedTicket) return;
+  const [threadPage, setThreadPage] = useState(1);
+  const [replying, setReplying] = useState(false);
+  const threadPath = selectedTicket ? `/api/admin/tickets/${selectedTicket.id}/messages` : "";
+  const thread = useAdminPage<{ id: string; author_type: string; body: string; created_at: string }>(
+    threadPath ? `${threadPath}?page=${threadPage}` : "", "messages", revision,
+  );
+  const messages = adminBackendMode ? (thread.state === "ready" ? thread.rows.map((message) => ({
+    id: message.id, sender: message.author_type === "staff" ? "Staff" : "Customer",
+    senderType: message.author_type === "staff" ? "admin" : "user",
+    timestamp: new Date(message.created_at).toLocaleString("en-LK", { timeZone: "Asia/Colombo" }),
+    text: message.body,
+  })) : []) : selectedTicket?.messages ?? [];
+
+  const handleSendReply = async () => {
+    if (!replyText.trim() || !selectedTicket) return;
+    if (adminBackendMode) {
+      setReplying(true);
+      setResolutionError(null);
+      try {
+        const response = await fetch(threadPath, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: replyText }),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          setResolutionError(data?.error ?? "Could not send the reply.");
+          return;
+        }
+        setReplyText("");
+        setSelectedTicketId(selectedTicket.id);
+        if (statusFilter === "Open") { setStatusFilter("In Progress"); setPage(1); }
+        setRevision((value) => value + 1);
+      } catch {
+        setResolutionError("Could not send the reply.");
+      } finally {
+        setReplying(false);
+      }
+      return;
+    }
     replyToTicket(selectedTicket.id, replyText);
     setReplyText("");
   };
@@ -97,7 +134,7 @@ export default function AdminSupportInboxPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Support inbox</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {adminBackendMode ? "Review and resolve ticket summaries. Replies and assignments are unavailable." : "Review and resolve user requests. Synthetic data only."}
+            {adminBackendMode ? "Review and resolve ticket summaries. Replies are sent in the app. Assignment is unavailable." : "Review and resolve user requests. Synthetic data only."}
           </p>
         </div>
 
@@ -238,7 +275,7 @@ export default function AdminSupportInboxPage() {
                   return (
                     <tr
                       key={ticket.id}
-                      onClick={() => setSelectedTicketId(ticket.id)}
+                      onClick={() => { setSelectedTicketId(ticket.id); setThreadPage(1); setReplyText(""); }}
                       className={`cursor-pointer transition-colors ${
                         isSelected ? "bg-teal-50/50" : "hover:bg-slate-50/80"
                       }`}
@@ -369,8 +406,8 @@ export default function AdminSupportInboxPage() {
               </div>
 
               <div className="space-y-3">
-                {adminBackendMode && <p className="text-xs text-slate-500">Conversation history is unavailable.</p>}
-                {selectedTicket.messages.map((msg) => (
+                {adminBackendMode && messages.length === 0 && <p role="status" className="text-xs text-slate-500">{adminPageMessage(thread.state, "messages")}</p>}
+                {messages.map((msg) => (
                   <div
                     key={msg.id}
                     className={`p-3.5 rounded-xl text-xs space-y-1 ${
@@ -386,6 +423,14 @@ export default function AdminSupportInboxPage() {
                     <p className="leading-relaxed">{msg.text}</p>
                   </div>
                 ))}
+
+                {adminBackendMode && (
+                  <div className="flex items-center gap-3 text-xs text-slate-600">
+                    <button disabled={threadPage === 1} onClick={() => setThreadPage(threadPage - 1)}>Previous messages</button>
+                    <button disabled={thread.state !== "ready" || !thread.nextPage}
+                      onClick={() => setThreadPage(threadPage + 1)}>Next messages</button>
+                  </div>
+                )}
 
                 {/* Related audit log box if present */}
                 {selectedTicket.relatedAuditEntry && (
@@ -406,8 +451,9 @@ export default function AdminSupportInboxPage() {
             <div className="space-y-3">
               <textarea
                 rows={3}
-                placeholder={adminBackendMode ? "Replies unavailable" : "Write a reply..."}
-                disabled={adminBackendMode}
+                placeholder="Write a reply..."
+                maxLength={adminBackendMode ? 4000 : undefined}
+                disabled={adminBackendMode && (replying || selectedTicket.status === "Resolved")}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 shadow-sm"
@@ -417,7 +463,7 @@ export default function AdminSupportInboxPage() {
                 <button
                   type="button"
                   onClick={handleSendReply}
-                  disabled={adminBackendMode}
+                  disabled={adminBackendMode && (replying || selectedTicket.status === "Resolved")}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition shadow-sm"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -445,7 +491,7 @@ export default function AdminSupportInboxPage() {
               </div>
 
               <p className="text-[11px] text-slate-400">
-                {adminBackendMode ? "Ticket resolution is written to the audit log." : "Replies and status changes are written to the audit log."}
+                {adminBackendMode ? "Staff replies and resolution are written to the audit log." : "Replies and status changes are written to the audit log."}
               </p>
             </div>
           </div>

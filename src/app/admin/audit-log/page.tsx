@@ -12,6 +12,9 @@ const backendActions = [
   ["CSV_METRICS_EXPORT", "Exported CSV"],
   ["ADMIN_ACTION_DENIED", "Denied admin action"],
   ["TICKET_RESOLVED", "Resolved ticket"],
+  ["TICKET_REPLIED", "Replied to ticket"],
+  ["ACCOUNT_SUSPENDED", "Suspended account"],
+  ["ACCOUNT_REACTIVATED", "Reactivated account"],
 ];
 
 const utcWindows: Record<string, number> = { "Today (UTC)": 1, "Last 7 UTC days": 7, "Last 30 UTC days": 30 };

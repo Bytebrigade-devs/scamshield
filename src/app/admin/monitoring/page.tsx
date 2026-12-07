@@ -158,6 +158,7 @@ export default function AdminMonitoringPage() {
             {/* Action buttons */}
             <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-3">
               <button
+                disabled={process.env.NEXT_PUBLIC_M5_MODE === "backend"}
                 onClick={() => {
                   acknowledgeAlert(selectedAlert.id);
                   alert("Alert acknowledged and recorded in the audit trail.");
@@ -176,7 +177,9 @@ export default function AdminMonitoringPage() {
               </Link>
 
               <p className="text-[11px] text-slate-400 text-center">
-                Acknowledging is written to the audit log.
+                {process.env.NEXT_PUBLIC_M5_MODE === "backend"
+                  ? "This alert is a demo. Acknowledgement is unavailable."
+                  : "Acknowledgement is simulated."}
               </p>
             </div>
           </div>
