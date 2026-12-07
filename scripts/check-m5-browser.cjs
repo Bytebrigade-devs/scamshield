@@ -1,0 +1,175 @@
+// Build with NEXT_PUBLIC_M5_MODE=backend before running this loopback-only check.
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:http");
+const { readFile } = require("node:fs/promises");
+const assert = require("node:assert/strict");
+const { chromium, expect } = require("@playwright/test");
+
+
+const id = "00000000-0000-0000-0000-000000000001";
+const user = {
+  id, display_name: "Directory Test User", email: "directory@example.test",
+  plan: "guardian", status: "active", joined_at: "2026-11-02T10:00:00Z", renews_at: null,
+};
+const audit = {
+  id, created_at: "2026-12-05T10:00:00Z", admin_email: "audit@example.test",
+  admin_role: "admin", action: "CSV_METRICS_EXPORT", target_identifier: "Audit log",
+  details: "=1+1",
+};
+const calls = [];
+
+function stubSupabase() {
+  return createServer(async (req, res) => {
+    const send = (status, body) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const support = req.headers.authorization === "Bearer test-support";
+    if (req.url === "/auth/v1/user") {
+      if (!support && req.headers.authorization !== "Bearer test-admin") {
+        return send(401, { message: "Invalid local test session" });
+      }
+      return send(200, { id, app_metadata: { role: support ? "support" : "admin" }, user_metadata: {} });
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    const rpc = req.url.split("/").at(-1);
+    calls.push({ rpc, body });
+    if (rpc === "m5_user_directory") {
+      if (body.p_search === "error") return send(500, { code: "XX000", message: "Local read error" });
+      if (body.p_search === "missing") return send(200, []);
+      if (body.p_page === 1) {
+        return send(200, Array.from({ length: 51 }, (_, index) => ({
+          ...user, id: String(index), display_name: index ? `Fixture ${index}` : user.display_name,
+        })));
+      }
+      return send(200, [{ ...user, display_name: "Second Page User" }]);
+    }
+    if (rpc === "m5_signup_count") return send(200, body.p_days);
+    if (rpc === "m5_active_subscription_mix") return send(200, { guardian: 1, sentinel: 0, aegis: 0 });
+    if (rpc === "m5_operations_summary") {
+      return send(200, { openSupportRequests: 5, auditEventsToday: 3, asOf: new Date().toISOString() });
+    }
+    if (rpc === "m5_read_audit_logs") return send(200, [audit]);
+    if (rpc === "m5_record_export_denial") return send(200, null);
+    if (rpc === "m5_export_user_directory") return send(200, [user]);
+    return send(404, { message: "Unknown test RPC" });
+  });
+}
+
+async function waitForApp(app, appUrl) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (app.exitCode !== null) throw new Error("Local Next.js process exited");
+    try {
+      if ((await fetch(`${appUrl}/pricing`)).ok) return;
+    } catch {
+      // The server is starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Local Next.js process did not become ready");
+}
+
+async function run() {
+  const stub = stubSupabase();
+  await new Promise((resolve, reject) => {
+    stub.once("error", reject);
+    stub.listen(0, "127.0.0.1", resolve);
+  });
+  const reservation = createServer();
+  await new Promise((resolve, reject) => {
+    reservation.once("error", reject);
+    reservation.listen(0, "127.0.0.1", resolve);
+  });
+  const port = reservation.address().port;
+  await new Promise((resolve) => reservation.close(resolve));
+  const appUrl = `http://127.0.0.1:${port}`;
+  const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stub.address().port}`,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-test-key",
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
+  });
+  let browser;
+  try {
+    await waitForApp(app, appUrl);
+    browser = await chromium.launch({ executablePath: process.env.M5_CHROMIUM || "/usr/bin/chromium" });
+    const context = await browser.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(`${appUrl}/admin/users`);
+    await expect(page.getByText("You do not have access to the admin console")).toBeVisible();
+    await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
+    await page.goto(`${appUrl}/admin/users`);
+    await expect(page.getByText("directory@example.test").first()).toBeVisible();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("Second Page User").first()).toBeVisible();
+
+    const search = page.getByPlaceholder("Search by name or email");
+    await search.fill("missing");
+    await expect(page.getByRole("status").getByText("No users match these filters.")).toBeVisible();
+    await search.fill("error");
+    await expect(page.getByText("Could not load users. Try again.")).toBeVisible();
+    await search.fill("");
+    await expect(page.getByText("Directory Test User").first()).toBeVisible();
+    const directoryDownload = page.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    const directoryResponse = page.waitForResponse((response) =>
+      response.url().includes("/api/admin/users?") && response.request().method() === "POST",
+      { timeout: 8000 }).catch(() => null);
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const exported = await directoryResponse;
+    assert(exported, "Browser did not send a directory export request");
+    assert.equal(exported.status(), 200, await exported.text());
+    const downloadedDirectory = await directoryDownload;
+    assert(downloadedDirectory, "Directory response did not produce a browser download");
+    assert.match(await readFile(await downloadedDirectory.path(), "utf8"), /Directory Test User/);
+
+    await page.goto(`${appUrl}/admin/audit-log`);
+    await expect(page.getByText("audit@example.test")).toBeVisible();
+    const auditDownload = page.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const downloadedAudit = await auditDownload;
+    assert(downloadedAudit, "Audit response did not produce a browser download");
+    assert.match(await readFile(await downloadedAudit.path(), "utf8"), /"'=1\+1"/);
+    assert(calls.some(({ rpc, body }) => rpc === "m5_read_audit_logs" && body.p_export === true));
+
+    await context.addCookies([{ name: "scamshield_access_token", value: "test-support", url: appUrl }]);
+    await page.reload();
+    await expect(page.getByText("audit@example.test")).toBeVisible();
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Administrator access is required to export." })).toBeVisible();
+    assert(calls.some(({ rpc }) => rpc === "m5_record_export_denial"));
+
+    await page.goto(`${appUrl}/admin`);
+    await expect(page.getByText("LKR 990", { exact: true })).toBeVisible();
+    await expect(page.getByText("Accounts created in the last 30 days")).toBeVisible();
+    await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^30$/ })).toBeVisible();
+    await page.getByRole("main").getByRole("combobox").selectOption("Last 7 days");
+    await expect(page.getByText("Accounts created in the last 7 days")).toBeVisible();
+    await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^7$/ })).toBeVisible();
+    await expect(page.getByText("5", { exact: true })).toBeVisible();
+
+    await page.goto(`${appUrl}/admin/safety-scores`);
+    await expect(page.getByText("Not scored yet. No approved score data is available.")).toBeVisible();
+    await expect(page.getByText("Nimal P.")).toHaveCount(0);
+    await page.goto(`${appUrl}/admin/audit-log`);
+    await expect(page.getByText("audit@example.test")).toBeVisible();
+    await context.clearCookies();
+    await page.getByPlaceholder("Search by admin, action or target").fill("expired");
+    await expect(page.getByText("Staff access is required. Sign in with an authorized account.")).toBeVisible();
+    console.log("M5 browser checks passed with local auth and RPC stubs.");
+  } finally {
+    app.kill();
+    stub.close();
+    await browser?.close();
+  }
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

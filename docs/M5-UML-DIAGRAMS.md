@@ -194,3 +194,23 @@ erDiagram
     USERS_VIEW ||--o{ VERDICT_FEEDBACK : reports
     USERS_VIEW ||--o{ ANALYTICS_EVENTS : triggers
 ```
+
+## Backend read and audited write paths
+
+```mermaid
+sequenceDiagram
+    actor Staff
+    participant Screen as Admin screen
+    participant API as Admin route
+    participant Auth as Supabase Auth
+    participant DB as PostgreSQL
+    Staff->>Screen: Search or request an export
+    Screen->>API: Send filters with session cookie
+    API->>Auth: Verify user and application role
+    API->>DB: Request approved fields or an audited export
+    DB->>DB: Recheck role and append export audit entry
+    DB-->>API: Return records or fail the operation
+    API-->>Screen: Render a page, download CSV, or show an error
+```
+
+Ticket resolution uses the same verification path. PostgreSQL locks the ticket, updates its status and appends the audit row in a single transaction. A retry against an already resolved ticket returns the resolved state without a second audit row.

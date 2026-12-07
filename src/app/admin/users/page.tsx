@@ -3,7 +3,28 @@
 import React, { useState } from "react";
 import { Download, Search, ShieldCheck, ChevronDown } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
-import { UserStatus } from "@/lib/types/admin";
+import { adminBackendMode, adminPageMessage, useAdminPage } from "@/lib/admin/use-admin-page";
+
+import { downloadAdminCsv } from "@/lib/admin/download-admin-csv";
+
+type DirectoryRow = {
+  id: string;
+  name: string;
+  email: string | null;
+  plan: string | null;
+  status: string;
+  joinedAt: string | null;
+  renewsAt: string | null;
+};
+
+const displayStatus: Record<string, string> = {
+  active: "Active", trialing: "Trialing", cancelled: "Cancelled",
+  suspended: "Suspended", past_due: "Past due", not_subscribed: "Not subscribed",
+};
+
+function displayDate(value: string | null) {
+  return value ? new Date(value).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo" }) : "—";
+}
 
 export default function AdminUsersPage() {
   const { currentRole, users, suspendUser, reactivateUser, exportCsvData } = useAdmin();
@@ -12,13 +33,47 @@ export default function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedUserId, setSelectedUserId] = useState<string>("usr-001");
 
+  const [page, setPage] = useState(1);
+  const [retry, setRetry] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const params = new URLSearchParams({ search: searchTerm });
+  if (planFilter !== "All") params.set("plan", planFilter.toLowerCase());
+  if (statusFilter !== "All") params.set("status", statusFilter.toLowerCase().replace(" ", "_"));
+  const exportPath = `/api/admin/users?${params}`;
+  const directory = useAdminPage<DirectoryRow>(`${exportPath}&page=${page}`, "users", retry);
+
+  async function exportUsers() {
+    if (!adminBackendMode) {
+      exportCsvData("Users");
+      return;
+    }
+    setExporting(true);
+    setExportError(null);
+    setExportError(await downloadAdminCsv(exportPath, "scamshield-user-directory.csv"));
+    setExporting(false);
+  }
+  const directoryUsers = directory.state === "ready" ? directory.rows.map((row) => ({
+    id: row.id,
+    name: row.name || "Name unavailable",
+    email: row.email ?? "—",
+    plan: row.plan ? row.plan[0].toUpperCase() + row.plan.slice(1) : "None",
+    status: displayStatus[row.status] ?? "Unknown",
+    joined: displayDate(row.joinedAt),
+    renewal: displayDate(row.renewsAt),
+    checksCount: "—",
+    vaultCount: "—",
+    billingAmount: 0,
+    supportNotes: [],
+  })) : [];
+
   // Modal states
   const [isSuspendModalOpen, setIsSuspendModalOpen] = useState(false);
   const [isReactivateModalOpen, setIsReactivateModalOpen] = useState(false);
   const [modalReason, setModalReason] = useState("");
   const [modalError, setModalError] = useState("");
 
-  const filteredUsers = users.filter((u) => {
+  const filteredUsers = adminBackendMode ? directoryUsers : users.filter((u) => {
     const matchesSearch =
       u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       u.email.toLowerCase().includes(searchTerm.toLowerCase());
@@ -27,7 +82,8 @@ export default function AdminUsersPage() {
     return matchesSearch && matchesPlan && matchesStatus;
   });
 
-  const selectedUser = users.find((u) => u.id === selectedUserId) || users[0];
+  const selectableUsers = adminBackendMode ? directoryUsers : users;
+  const selectedUser = selectableUsers.find((u) => u.id === selectedUserId) || selectableUsers[0];
 
   const handleOpenSuspend = () => {
     if (currentRole !== "admin") {
@@ -46,6 +102,7 @@ export default function AdminUsersPage() {
   };
 
   const handleConfirmSuspend = () => {
+    if (adminBackendMode || !selectedUser) return;
     if (!modalReason.trim()) {
       setModalError("A reason is required to suspend an account.");
       return;
@@ -59,6 +116,7 @@ export default function AdminUsersPage() {
   };
 
   const handleConfirmReactivate = () => {
+    if (adminBackendMode || !selectedUser) return;
     if (!modalReason.trim()) {
       setModalError("A reason is required to reactivate an account.");
       return;
@@ -71,7 +129,7 @@ export default function AdminUsersPage() {
     setIsReactivateModalOpen(false);
   };
 
-  const getStatusDot = (status: UserStatus) => {
+  const getStatusDot = (status: string) => {
     switch (status) {
       case "Active":
         return "bg-emerald-500";
@@ -91,24 +149,27 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Users</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Search, review and manage accounts. Synthetic data only.
+            {adminBackendMode ? "Search and review account records. Moderation is pending." : "Search, review and manage accounts. Synthetic data only."}
           </p>
         </div>
 
         <button
-          onClick={() => exportCsvData("Users")}
+          onClick={exportUsers}
+          disabled={exporting || (adminBackendMode && directory.state !== "ready")}
           className="inline-flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg px-3.5 py-2 text-sm font-medium transition shadow-sm self-start sm:self-auto"
         >
           <Download className="w-4 h-4 text-slate-500" />
-          <span>Export CSV</span>
+          <span>{exporting ? "Exporting…" : "Export CSV"}</span>
         </button>
       </div>
+
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
 
       {/* Role Limits Banner */}
       <div className="bg-teal-50/60 border border-teal-200 rounded-xl p-4 flex items-start gap-3">
         <ShieldCheck className="w-5 h-5 text-teal-700 flex-shrink-0 mt-0.5" />
         <p className="text-sm text-teal-900">
-          <strong>Role limits (FR-M5-10):</strong> Support admins can view users, revenue figures (view-only), and answer tickets, but cannot suspend accounts, edit pricing, or change roles. Every action is written to the audit log.
+          <strong>Role limits (FR-M5-10):</strong> Support admins can view users, revenue figures (view-only), and answer tickets, but cannot suspend accounts, edit pricing, or change roles. {!adminBackendMode && "Every action is written to the audit log."}
         </p>
       </div>
 
@@ -121,7 +182,8 @@ export default function AdminUsersPage() {
               type="text"
               placeholder="Search by name or email"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              maxLength={adminBackendMode ? 100 : undefined}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
               className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-teal-600 shadow-sm"
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -131,7 +193,7 @@ export default function AdminUsersPage() {
           <div className="relative w-full sm:w-40">
             <select
               value={planFilter}
-              onChange={(e) => setPlanFilter(e.target.value)}
+              onChange={(e) => { setPlanFilter(e.target.value); setPage(1); }}
               className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
             >
               <option value="All">Plan: All</option>
@@ -147,13 +209,14 @@ export default function AdminUsersPage() {
           <div className="relative w-full sm:w-40">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
               className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
             >
               <option value="All">Status: All</option>
               <option value="Active">Active</option>
               <option value="Trialing">Trialing</option>
               <option value="Cancelled">Cancelled</option>
+              {adminBackendMode && <option value="Past due">Past due</option>}
               <option value="Suspended">Suspended</option>
               <option value="Not subscribed">Not subscribed</option>
             </select>
@@ -162,7 +225,7 @@ export default function AdminUsersPage() {
         </div>
 
         <div className="text-xs text-slate-500 font-medium">
-          Showing {filteredUsers.length} of 120 users
+          {adminBackendMode ? `Rows on page: ${filteredUsers.length}` : `Showing ${filteredUsers.length} of 120 users`}
         </div>
       </div>
 
@@ -183,6 +246,14 @@ export default function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
+                {adminBackendMode && filteredUsers.length === 0 && (
+                  <tr><td colSpan={6} className="px-5 py-4 text-slate-600" role="status">
+                    {adminPageMessage(directory.state, "users")}
+                    {directory.state === "error" && (
+                      <button className="ml-2 text-teal-800 underline" onClick={() => setRetry(retry + 1)}>Retry</button>
+                    )}
+                  </td></tr>
+                )}
                 {filteredUsers.map((user) => {
                   const isSelected = user.id === selectedUser?.id;
                   return (
@@ -234,6 +305,16 @@ export default function AdminUsersPage() {
               </tbody>
             </table>
           </div>
+          {adminBackendMode && (
+            <div className="flex items-center gap-3 px-5 py-3 text-xs text-slate-600">
+              <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+              <span>Page {page}</span>
+              <button disabled={directory.state !== "ready" || directory.nextPage === null}
+                onClick={() => { if (directory.state === "ready" && directory.nextPage) setPage(directory.nextPage); }}>
+                Next
+              </button>
+            </div>
+          )}
         </div>
 
         {/* User Detail Card (5 cols) */}
@@ -274,7 +355,7 @@ export default function AdminUsersPage() {
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-slate-500">Vault entries</span>
                 <span className="font-semibold text-slate-900">
-                  {selectedUser.vaultCount} (count only)
+                  {selectedUser.vaultCount}{!adminBackendMode && " (count only)"}
                 </span>
               </div>
             </div>
@@ -291,7 +372,7 @@ export default function AdminUsersPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">No open support notes for this user.</p>
+                <p className="text-xs text-slate-500">{adminBackendMode ? "Support notes are unavailable." : "No open support notes for this user."}</p>
               )}
             </div>
 
@@ -301,6 +382,9 @@ export default function AdminUsersPage() {
             </div>
 
             {/* Suspend / Reactivate Action Buttons */}
+            {adminBackendMode ? (
+              <p className="text-xs text-slate-500">Account suspension and reactivation are unavailable.</p>
+            ) : <>
             <div className="space-y-2 pt-2">
               {selectedUser.status === "Suspended" ? (
                 <>
@@ -353,12 +437,13 @@ export default function AdminUsersPage() {
             <p className="text-[11px] text-slate-400 text-center">
               Suspending asks for a reason and is recorded in the audit log.
             </p>
+            </>}
           </div>
         )}
       </div>
 
       {/* Page 13: Suspend User Modal */}
-      {isSuspendModalOpen && selectedUser && (
+      {!adminBackendMode && isSuspendModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div>
@@ -408,7 +493,7 @@ export default function AdminUsersPage() {
       )}
 
       {/* Page 14: Reactivate User Modal */}
-      {isReactivateModalOpen && selectedUser && (
+      {!adminBackendMode && isReactivateModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div>

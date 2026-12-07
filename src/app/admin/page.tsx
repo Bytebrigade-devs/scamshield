@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download, ChevronDown } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
 import {
@@ -8,10 +8,87 @@ import {
   initialScamChecksPerWeek,
 } from "@/lib/seed-data";
 
+const useBackend = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+
+type SubscriptionOverview = {
+  activeSubscribers: number;
+  activeSubscribersByPlan: { sentinel: number; guardian: number; aegis: number };
+  mockMonthlyRevenueLkr: number;
+};
+
+type OverviewState =
+  | { kind: "loading" }
+  | { kind: "unavailable" }
+  | { kind: "ready"; data: SubscriptionOverview };
+
 export default function AdminOverviewPage() {
   const { currentRole, exportCsvData, users, supportTickets } = useAdmin();
   const [timeRange, setTimeRange] = useState("Last 30 days");
 
+  const days = Number(timeRange.split(" ")[1]);
+  const [signups, setSignups] = useState<{ days: number; count: number | null }>();
+  const [overview, setOverview] = useState<OverviewState>({ kind: "loading" });
+  const [operations, setOperations] = useState<{
+    openSupportRequests: number; auditEventsToday: number;
+  } | null>();
+
+  useEffect(() => {
+    if (!useBackend) return;
+    const controller = new AbortController();
+    async function loadOverview() {
+      try {
+        const response = await fetch("/api/admin/overview", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Overview request failed");
+        const data: SubscriptionOverview = await response.json();
+        if (!controller.signal.aborted) setOverview({ kind: "ready", data });
+      } catch {
+        if (!controller.signal.aborted) setOverview({ kind: "unavailable" });
+      }
+    }
+
+    async function loadOperations() {
+      try {
+        const response = await fetch("/api/admin/monitoring", {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Operations request failed");
+        const data = await response.json();
+        if (!controller.signal.aborted) setOperations(data);
+      } catch {
+        if (!controller.signal.aborted) setOperations(null);
+      }
+    }
+
+    void loadOverview();
+    void loadOperations();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!useBackend) return;
+    const controller = new AbortController();
+    async function loadSignups() {
+      try {
+        const response = await fetch(`/api/admin/analytics?days=${days}`, {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Signup count request failed");
+        const data = await response.json();
+        if (!controller.signal.aborted) setSignups({ days, count: data.signupCount });
+      } catch {
+        if (!controller.signal.aborted) setSignups({ days, count: null });
+      }
+    }
+    void loadSignups();
+    return () => controller.abort();
+  }, [days]);
+
+  const summary = overview.kind === "ready" ? overview.data : null;
+  const status = overview.kind === "loading" ? "Loading…" : "Unavailable";
+  const integer = new Intl.NumberFormat("en-LK");
   const openTicketsCount = supportTickets.filter((t) => t.status !== "Resolved").length;
   const suspendedCount = users.filter((u) => u.status === "Suspended").length;
 
@@ -22,7 +99,9 @@ export default function AdminOverviewPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Overview</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Synthetic data only. Last 30 days (Sep 21 to Oct 20, 2026).
+            {useBackend
+              ? "Signup, subscription and available operations counts use the backend. Scam-check totals and charts are synthetic."
+              : "Synthetic data only. Last 30 days (Sep 21 to Oct 20, 2026)."}
           </p>
         </div>
 
@@ -45,7 +124,7 @@ export default function AdminOverviewPage() {
             className="inline-flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg px-3.5 py-2 text-sm font-medium transition shadow-sm"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>Export CSV</span>
+            <span>{useBackend ? "Export demo CSV" : "Export CSV"}</span>
           </button>
         </div>
       </div>
@@ -55,15 +134,29 @@ export default function AdminOverviewPage() {
         {/* Card 1: Signups */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Signups</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">120</div>
-          <div className="text-xs text-slate-500 mt-1">Synthetic total for the period</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2" aria-live="polite">
+            {useBackend
+              ? (signups?.days !== days ? "Loading…" : signups.count === null ? "Unavailable" : integer.format(signups.count))
+              : "120"}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">
+            {useBackend ? `Accounts created in the last ${days} days` : "Synthetic total for the period"}
+          </div>
         </div>
 
         {/* Card 2: Active subscribers */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Active subscribers</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">40</div>
-          <div className="text-xs text-slate-500 mt-1">Across Guardian (25), Sentinel (10) and Aegis (5), simulated</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2" aria-live="polite">
+            {useBackend ? (summary ? integer.format(summary.activeSubscribers) : status) : "40"}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">
+            {useBackend
+              ? (summary
+                ? `Current paid plans · Guardian (${summary.activeSubscribersByPlan.guardian}), Sentinel (${summary.activeSubscribersByPlan.sentinel}), Aegis (${summary.activeSubscribersByPlan.aegis})`
+                : "Current paid subscriptions")
+              : "Across Guardian (25), Sentinel (10) and Aegis (5), simulated"}
+          </div>
         </div>
 
         {/* Card 3: Mock revenue */}
@@ -76,8 +169,14 @@ export default function AdminOverviewPage() {
               </span>
             )}
           </div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">LKR 39,600</div>
-          <div className="text-xs text-slate-500 mt-1">25 × 990 + 10 × 490 + 5 × 1,990, simulated</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2" aria-live="polite">
+            {useBackend ? (summary ? `LKR ${integer.format(summary.mockMonthlyRevenueLkr)}` : status) : "LKR 39,600"}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">
+            {useBackend
+              ? "Estimated at monthly list prices for current paid plans"
+              : "25 × 990 + 10 × 490 + 5 × 1,990, simulated"}
+          </div>
         </div>
 
         {/* Card 4: Scam checks */}
@@ -229,30 +328,32 @@ export default function AdminOverviewPage() {
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900">Product health</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Last 7 days. Alert thresholds not set yet.</p>
+            <p className="text-xs text-slate-500 mt-0.5">{useBackend ? "Open requests now and audit events today (Sri Lanka time)." : "Last 7 days. Alert thresholds not set yet."}</p>
 
             <div className="mt-6 divide-y divide-slate-100">
               <div className="py-3 flex items-center justify-between">
                 <span className="text-sm text-slate-700">Checker provider failures</span>
-                <span className="text-sm font-semibold text-slate-900">3</span>
+                <span className="text-sm font-semibold text-slate-900">{useBackend ? "Unavailable" : "3"}</span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-sm text-slate-700">Open support requests</span>
-                <span className="text-sm font-semibold text-slate-900">{openTicketsCount}</span>
+                <span className="text-sm font-semibold text-slate-900">{useBackend ? (operations?.openSupportRequests ?? (operations === undefined ? "Loading…" : "Unavailable")) : openTicketsCount}</span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-sm text-slate-700">Suspended accounts</span>
-                <span className="text-sm font-semibold text-slate-900">{suspendedCount}</span>
+                <span className="text-sm font-semibold text-slate-900">{useBackend ? "Unavailable" : suspendedCount}</span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-sm text-slate-700">Audit log events today</span>
-                <span className="text-sm font-semibold text-slate-900">14</span>
+                <span className="text-sm font-semibold text-slate-900">{useBackend ? (operations?.auditEventsToday ?? (operations === undefined ? "Loading…" : "Unavailable")) : 14}</span>
               </div>
             </div>
           </div>
 
           <div className="text-xs text-slate-400 pt-3 border-t border-slate-100 mt-3">
-            Real-time status synced with operational telemetry and append-only audit trail.
+            {useBackend
+              ? "Checker and account-access monitoring require approved team data sources."
+              : "Real-time status synced with operational telemetry and append-only audit trail."}
           </div>
         </div>
       </div>

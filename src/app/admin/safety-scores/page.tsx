@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { adminBackendMode } from "@/lib/admin/use-admin-page";
 
 
 export default function AdminSafetyScorePage() {
@@ -90,7 +91,9 @@ export default function AdminSafetyScorePage() {
         <div className="p-5 border-b border-slate-100">
           <h2 className="text-base font-bold text-slate-900">Per–user score view</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Components shown separately. Synthetic users, counts only.
+            {adminBackendMode
+              ? "Approved score inputs are required before this view can show account summaries."
+              : "Components shown separately. Synthetic users, counts only."}
           </p>
         </div>
 
@@ -106,6 +109,11 @@ export default function AdminSafetyScorePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {adminBackendMode ? (
+                <tr><td colSpan={5} className="px-5 py-4 text-sm text-slate-500">
+                  Not scored yet. No approved score data is available.
+                </td></tr>
+              ) : <>
               <tr className="hover:bg-slate-50/70 transition">
                 <td className="px-5 py-3.5 font-semibold text-slate-900">Nimal P.</td>
                 <td className="px-4 py-3.5 text-slate-700">2 reused, 1 weak</td>
@@ -127,6 +135,7 @@ export default function AdminSafetyScorePage() {
                 <td className="px-4 py-3.5 text-slate-400 italic">Not scored yet</td>
                 <td className="px-4 py-3.5 text-right font-medium text-slate-400">Not scored yet</td>
               </tr>
+              </>}
             </tbody>
           </table>
         </div>

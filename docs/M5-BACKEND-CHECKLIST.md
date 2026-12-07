@@ -1,0 +1,81 @@
+# Module 5 backend checklist
+
+The primary requirement numbering follows Interim Report §4.8, Tables 33–39. The Module Contributions and Connections guide §8 and Team Modules and Interim Deadline Guide pp. 5–6 describe ownership and staged delivery. The IS 2901 proposal adds context for real-time analytics, anomaly detection and journeys. The repository's M5 SRS uses a different FR-M5-13 for the shared M6 score view. Both requirements are tracked below.
+
+| Task | Backend acceptance checklist | Repository baseline and status |
+| --- | --- | --- |
+| M5-01 | Verify session and server-owned role on every admin API. Deny anonymous and ordinary accounts. Record appropriate access denials without secrets. | Locally tested: middleware, layout and staff API checks. Support attempts to use the two admin-only exports are recorded. General denial logging remains pending. |
+| M5-02 | Count signups and plan/status breakdowns; search names and email; combine filters; paginate; return only approved fields. | Locally tested: directory search, combined filters, pagination and account details are wired in backend mode. The overview counts account records created within the selected rolling window. Signup charts and status breakdown remain pending. |
+| M5-03 | Calculate mock monthly recurring revenue from current paid active counts by tier at LKR 490/990/1,990 per month; document cycle normalization and reconcile fixtures. | Overview API returns active subscribers by tier and mock MRR at monthly list prices. This metric uses the same monthly list price across billing cycles. It does not represent actual receipts or apply quarterly/yearly discounts. Two existing cards can opt into backend data. Supabase verification pending. |
+| M5-04 | Aggregate active users, vault counts, and checker volume by time, X-13 category/outcome and approved confidence bands. Label missing inputs and avoid claiming categories are confirmed incidents. | Synthetic views. Approved M3/M4 summary integration pending. |
+| M5-05 | Date-filter funnel and subscription conversion, trials and churn. Define steps, denominators, deduplication and time windows. | The rolling account signup count is wired locally. Funnel, conversion, trial and churn need X-02 producer integration and metric definitions. |
+| M5-06 | Cohort retention and churn over observation windows; show periods that have yet to occur as unavailable. | Synthetic views. Resolve conflicting cohort and active definitions before implementing. |
+| M5-07 | Server-authorized CSV for signups/revenue and the repository SRS's directory and audit datasets; allowlisted fields, RFC 4180 quoting, formula protection, audit entry before download. | CSV formatting and tests exist. Directory and audit CSV are locally tested and wired in backend mode. Both use formula protection and audit-on-export. Analytics and mock-revenue datasets remain pending. |
+| M5-08 | Referral/campaign visits, signups and conversions with an agreed attribution window and privacy-safe identifiers. | Synthetic analytics. Attribution contract pending. |
+| M5-09 | Inspect approved account metadata. Suspend/reactivate with a reason, real access enforcement, vault preservation and attributable audit. | Directory is wired. Backend mode disables moderation controls and demo mode retains its simulation. M2 access enforcement and transactional audit pending. |
+| M5-10 | Staff access, role-specific permissions, view-only support revenue, admin-only suspension and pricing/role changes. Test each privileged route and denied action. | Existing RBAC allows admin/support access and revenue reads. Backend moderation is disabled; suspension is reserved for admins per owner instructions. reconcile the older SRS's support reactivation wording before release. Security Analyst remains proposed. |
+| M5-11 | Append-only audit for sensitive actions, exports and denied privilege attempts; verified actor, role, action, target, reason and time; staff filters/pagination; atomic writes where possible. | The demo audit display is preserved. Draft audit migration, staff query API and audited export implemented and tested in local PostgreSQL. Directory export, ticket resolution and verified support export denials now write to audit. Broader action coverage and shared Supabase verification pending. |
+| M5-12 | Ticket intake, staff inbox, assignment/priority/status, replies and resolution; authorized private notes; review privacy-safe verdict feedback and audit changes. | Synthetic inbox and draft SQL. Staff list and audited resolution tested locally. APIs exclude private notes. Inbox wiring, reply delivery, intake and notes access policy pending. |
+| M5-13 | Measure typical reads, searches and exports with several thousand synthetic rows. | Partial: PostgreSQL test covers a deep directory page and export limit with 3,000 generated accounts. Representative dashboard and analytics performance remain pending. |
+| M5-14 | Combined monitoring with source, freshness, health, latency, rate-limit pressure and incident state. Provide auditable alerts and authorized diagnostic links once rules are agreed. | Partial: overview uses the M5 operations endpoint for current open tickets and Sri Lanka-day audit totals. Other team health sources and alert workflow pending. |
+| M5-15 | Reproducible synthetic seed generator with reset, sufficient rows and environment instructions; confirm shared ownership. | Static fixtures and demo guide exist. The local PostgreSQL fixture generates 3,000 synthetic accounts reproducibly. A full multi-dataset demo generator remains pending. |
+| M5-16 | Preserve the existing admin designs; map screens to backend states and metrics. | Screens and design assets exist. Overview, directory and audit are wired in opt-in backend mode. Other screens retain their demo data and require approved data sources. |
+| M5-17 | Keep activity, sequence and data-boundary diagrams aligned with actual auth, operations, analytics and integration paths. | Draft UML exists. Update as implementation changes. |
+| M5-18 | Proposed anomaly detection with approved baseline, tolerance and minimum sample; severity, reason, next step, acknowledgment and false-positive handling. | Synthetic/draft. Await team approval of thresholds. |
+| M5-19 | Proposed privacy-safe user-journey reconstruction based on consented, allowlisted events and agreed retention. | Pending. Requires event contract and explicit privacy/identity-join decision. |
+| M5-20 | Document a refresh/freshness strategy and support empty, partial, stale and failure states. | Overview, directory, audit and operations reads are uncached. Directory/audit show loading, empty, error and access-denied states. Cross-module cadence and stale-data rules remain pending. |
+| M6-05/06/07/09 | Admin cohort view, aggregation/calculation support, selection logic and integration design from the contribution guide. Use only approved summaries, show missing/stale inputs and defer scoring until formula, weights and thresholds are approved. | Placeholder exists. Repository SRS records Suraji as later M6 coordinator and Vishmi as admin cohort contributor. Backend mode shows the unscored state without synthetic names. Cohort roll-up, input fields, weights and thresholds await the M6 owner. |
+
+## Dependencies
+
+- M1 provides X-02 funnel/referral/campaign events, deduplication and attribution semantics. M5 provides aggregate drop-off metrics.
+- M2 owns Auth, server-managed roles, profiles, subscriptions, signup lifecycle and account access enforcement. M5 consumes a narrow set of fields and must coordinate actual moderation with M2.
+- M3 provides approved vault entry and health counts only and stewards shared schema and migrations (X-01). Vault fields and keys stay inside M3.
+- M4 provides X-13 category/outcome summaries, check counts and approved operational signals. Integrate feedback review using categories and verdict metadata. Checker messages, snippets, URLs and extracted contacts stay inside M4.
+- M6 owners agree summary availability, aggregation and scoring. Current billing amounts and check frequency alone must not drive scores.
+- Shared X-02 event contracts, X-04 CI, X-05 deployment, X-06 tests, X-07 seed data, X-08 Supabase ownership, X-10 error conventions and X-13 privacy allowlists inform integration. Keep existing designs and accessibility conventions (X-03/X-11).
+
+Before enabling live data, confirm the target Supabase environment, review the migrations with the schema owner, and verify unauthenticated, ordinary, support and admin access. Verify excluded fields across APIs, exports, telemetry and logs. Test audit failure and retry semantics for writes, plus empty/error and production build checks. Keep the original M5 schema draft unapplied until ticket-note visibility, free-form telemetry metadata, feedback text and trusted audit writes have been addressed.
+
+## Remote and hosting review
+
+Fetched GitHub `main` at `5277ebf` (PR #105). This is the same commit this feature branch started from. No merge or rebase was needed. The hosted pricing page returned HTTP 200 and displayed Sentinel, Guardian and Aegis. A public page cannot prove which commit Vercel deployed, which Supabase project it uses now, or that signed-in paths work.
+
+| Module | Evidence from main | Implication for M5 |
+| --- | --- | --- |
+| M1 (Suraji) | Root and pricing screens are present. No merged M1 funnel/referral ingestion or agreed producer implementation found. | Funnel, attribution, conversion and journeys need the approved X-02 contract and actual events. |
+| M2 | Auth, profile, subscription and entitlement APIs are implemented. PRs #88–89 added profile write/read, #81 added email OTP, and #50 added a draft billing ledger. M2 documents verified development subscription/RLS flows and mock billing. | The existing M5 overview and directory match the repository fields and verified-user pattern. Confirm the target project's profiles schema and roles before enabling them. Keep account suspension coordinated with M2. |
+| M3 | PR #22 merged a working vault UI demo. M3 verification says server auth, durable encrypted storage and RLS are pending in this checkout. | The vault UI may be hosted. A reliable vault count still needs an approved summary. |
+| M4 | Checker, feedback, history and usage APIs are present; PRs #61, #77, #93 and #101 cover durable wiring, usage, an RLS probe and the activity digest. PRs #103–105 update database counters and provider spend. Some applied migrations and verification runs are documented. | Use the X-13 summaries and coordinate an authorized aggregate or view. Personal usage endpoints are scoped to their caller. Do not infer deployed settings or directly consume raw checker data. |
+| M5 | PR #23 merged the admin UI, RBAC gate and synthetic demo. Current overview and directory RPCs belong to this local branch. | Staff authorization, read APIs, audit, CSV, support storage, synthetic fixtures, and existing screen wiring can be developed locally. |
+| M6 | PR #20 records Suraji as coordinator. No merged scoring backend was found. | Keep the existing unscored state until the team approves the formula and sources. |
+
+### Dependency order and leader decisions
+
+1. The local audit read, directory/audit exports, ticket list and resolution are available. Add remaining action writers and wire the inbox once intake and reply contracts are approved.
+2. Coordinate actual suspend/reactivate with M2 before making it a live action. Ask: **“Which M2 mechanism must M5 use to block both new logins and existing sessions, who may reactivate accounts, and how should we recover if account access changes but the audit write fails?”**
+3. Define analytics and monitoring with source owners. Ask: **“Can Suraji confirm the X-02 event names, deduplication, attribution window, and allowed identity joins? Can M3 and M4 confirm which summary counts, verdict feedback and health signals M5 may read, and through which existing interface?”**
+4. Confirm the product decisions. Ask: **“Which cohort definition, alert thresholds and review workflow, ticket intake/reply destination, and audit retention policy are approved? When is the M6 formula approved for the admin view?”**
+5. Before deployment, ask: **“Which commit is deployed, which disposable Supabase project should M5 use for role and migration tests, and who will review and apply migrations to shared Supabase after approval?”** Share project identity through the team's usual channel. Credentials are unnecessary for the decision.
+
+### Local audit and frontend status
+
+- Run `bash scripts/check-m5-sql-local.sh` to apply the M5 drafts in a temporary, network-isolated PostgreSQL container. It models the required Supabase auth schema and checks role enforcement, export attribution, direct-table privileges and failure when an audit insert is refused. It does not verify the configuration of a shared Supabase project.
+- Audit access uses `GET /api/admin/audit-logs` for staff and `POST /api/admin/audit-logs` for admin-only CSV preparation. Both accept search, exact action, role, and inclusive UTC date filters. Reads are paginated. CSV requires filters that return at most 500 rows. A CSV event records server-side preparation, not receipt by the browser. General access denials and additional mutations remain to be logged. The standalone audit migration is the candidate for review, rather than the historical all-in-one draft.
+- The existing overview layout supports `NEXT_PUBLIC_M5_MODE=backend` for signups, subscription cards and the two M5 operations counts. Enable it at build time in an approved test environment after the ordered M5 migrations are installed. The default keeps the synthetic demo. In backend mode the remaining cards, charts and overview CSV are labelled synthetic/demo. A failed call shows an unavailable state. Backend mode also connects the audit and directory screens. Support inbox wiring remains pending.
+
+## Local integration and migration order
+
+Start with the existing approved M2 setup for profiles, subscriptions and Auth. Review the M5 drafts in this order:
+
+1. `m5-overview-migration.sql` and `m5-directory-migration.sql`.
+2. `m5-audit-migration.sql`, then `m5-directory-export-migration.sql` and `m5-support-migration.sql`.
+3. `m5-monitoring-migration.sql`.
+
+Do not use the historical all-in-one `m5-schema.sql` alongside those drafts. No shared database has been modified. The PostgreSQL script checks role boundaries, audit attribution, resolution idempotence, rollback on audit failure and pagination with generated accounts. `NEXT_PUBLIC_M5_MODE=backend pnpm build` followed by `node scripts/check-m5-browser.cjs` exercises the actual Next.js routes and screens with loopback test Auth and database responses. Set `M5_CHROMIUM` if the Chromium executable is elsewhere.
+
+Backend mode replaces demo accounts and logs in the directory and audit screens. Directory rows use the validated account projection and show unavailable checker/vault counts. Audit uses inclusive UTC calendar-date filters and paginates. Both export the selected filters, up to 500 rows. Support-role attempts through the web API are audited; anonymous access remains denied at the gate and general denial logging still needs an agreed policy. The support read/resolution APIs are available locally. The existing inbox remains a clearly labelled demo until intake/thread integration is agreed. Monitoring reads open ticket and audit counts from M5 tables only. Funnel, referral and checker analytics remain dependent on named team contracts.
+
+## Safety score handoff
+
+M5 owns the administrative cohort view and its privacy/availability labels. Suraji coordinates M6. Once M6 publishes the reviewed output schema and cohort definition, M5 can render approved cohort averages and distribution brackets. Treat absent or stale inputs as unavailable. Do not derive a score from plan price, payment status, or check frequency, and do not import individual vault secrets or raw checker messages. The exact formula, thresholds, selection rules and access scope remain for M6 review.

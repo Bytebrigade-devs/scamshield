@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Run against a throwaway PostgreSQL container with no network or published ports.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+container="$(docker run -d --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine)"
+trap 'docker stop "$container" >/dev/null' EXIT
+for attempt in {1..30}; do
+  if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then
+    break
+  fi
+  sleep 1
+done
+
+{
+  cat <<'SQL'
+create role anon;
+create role authenticated;
+create role service_role bypassrls;
+create schema auth;
+create table auth.users (
+  id uuid primary key, email varchar, raw_app_meta_data jsonb, created_at timestamptz default now()
+);
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$$;
+create table public.profiles (user_id uuid primary key, first_name text, last_name text);
+insert into auth.users (id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-000000000001', 'admin@example.test', '{"role":"admin"}'),
+  ('00000000-0000-0000-0000-000000000002', 'support@example.test', '{"role":"support"}'),
+  ('00000000-0000-0000-0000-000000000003', 'customer@example.test', '{}');
+insert into public.profiles values ('00000000-0000-0000-0000-000000000003', 'Test', 'Customer');
+SQL
+  cat docs/m2-new-project-setup.sql docs/m5-overview-migration.sql docs/m5-directory-migration.sql docs/m5-audit-migration.sql docs/m5-directory-export-migration.sql docs/m5-support-migration.sql docs/m5-monitoring-migration.sql
+  cat <<'SQL'
+insert into public.subscriptions (user_id, plan, status, billing_cycle, started_at, renews_at)
+values ('00000000-0000-0000-0000-000000000003', 'guardian', 'active', 'monthly', now() - interval '1 day', now() + interval '1 day');
+
+insert into public.support_tickets (id, ticket_number, user_email, subject, category, internal_notes)
+values ('00000000-0000-0000-0000-000000000010', 'SUP-TEST', 'customer@example.test', 'Test ticket', 'General', 'Private notes'),
+       ('00000000-0000-0000-0000-000000000011', 'SUP-FAIL', 'customer@example.test', 'Rollback ticket', 'General', null);
+
+set role anon;
+do $$ begin
+  begin
+    perform public.m5_read_audit_logs('', null, null, null, null, 1, false);
+    raise exception 'Anonymous audit read succeeded';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
+set request.jwt.claims = '{"app_metadata":{"role":"admin"}}';
+do $$ begin
+  begin
+    perform public.m5_active_subscription_mix();
+    raise exception 'Customer overview succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.m5_user_directory('', null, null, 1);
+    raise exception 'Customer directory read succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.m5_read_audit_logs('', null, null, null, null, 1, false);
+    raise exception 'Customer audit read succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.m5_list_support_tickets(null, 1);
+    raise exception 'Customer ticket list succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.m5_resolve_support_ticket('00000000-0000-0000-0000-000000000010');
+    raise exception 'Customer ticket resolution succeeded';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+do $$ begin
+  if (select count(*) from public.m5_user_directory('test customer', 'guardian', 'active', 1)) <> 1
+    or (public.m5_active_subscription_mix() ->> 'guardian')::integer is distinct from 1
+    or public.m5_signup_count(7) is distinct from 3 then
+    raise exception 'Unexpected directory or subscription summary';
+  end if;
+  perform public.m5_read_audit_logs('', null, null, null, null, 1, false);
+  begin
+    perform public.m5_read_audit_logs('', null, null, null, null, 1, true);
+    raise exception 'Support audit export succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.m5_export_user_directory('', null, null);
+    raise exception 'Support user directory export succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  perform public.m5_record_export_denial('User directory');
+  if (select count(*) from public.m5_list_support_tickets('Open', 1)) <> 2
+    or (select to_jsonb(ticket) ? 'internal_notes' from public.m5_list_support_tickets('Open', 1) as ticket limit 1) then
+    raise exception 'Ticket list included private notes or omitted records';
+  end if;
+  if (public.m5_operations_summary() ->> 'openSupportRequests')::integer is distinct from 2 then
+    raise exception 'Operations summary did not include open tickets';
+  end if;
+  if not public.m5_resolve_support_ticket('00000000-0000-0000-0000-000000000010')
+    or not public.m5_resolve_support_ticket('00000000-0000-0000-0000-000000000010') then
+    raise exception 'Ticket resolution or retry failed';
+  end if;
+  if (public.m5_operations_summary() ->> 'openSupportRequests')::integer is distinct from 1
+    or (public.m5_operations_summary() ->> 'auditEventsToday')::integer is distinct from 2 then
+    raise exception 'Operations summary did not reflect audit and resolution';
+  end if;
+  if (select count(*) from public.m5_read_audit_logs('SUP-TEST', 'support', 'TICKET_RESOLVED', null, null, 1, false)) <> 1 then
+    raise exception 'Ticket resolution was not audited exactly once';
+  end if;
+end $$;
+
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+do $$ begin
+  if has_table_privilege(current_user, 'public.audit_logs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
+    raise exception 'Authenticated role has direct audit privileges';
+  end if;
+  perform public.m5_read_audit_logs('', null, null, null, null, 1, true);
+  if (select count(*) from public.m5_export_user_directory('', 'guardian', 'active')) <> 1 then
+    raise exception 'Directory export did not honor filters';
+  end if;
+  if (select count(*) from public.m5_read_audit_logs('admin@example', 'admin', 'CSV_METRICS_EXPORT', null, null, 1, false)) <> 2 then
+    raise exception 'Missing export audit record';
+  end if;
+end $$;
+
+reset role;
+do $$ begin
+  if (select count(*) from public.audit_logs where admin_id = '00000000-0000-0000-0000-000000000001') <> 2 then
+    raise exception 'Audit actor was not bound to the authenticated id';
+  end if;
+end $$;
+
+-- A forced audit write failure must also stop the export.
+alter table public.audit_logs add constraint local_test_block_export
+  check (action not in ('CSV_METRICS_EXPORT', 'TICKET_RESOLVED')) not valid;
+set role authenticated;
+do $$ begin
+  begin
+    perform public.m5_read_audit_logs('', null, null, null, null, 1, true);
+    raise exception 'Audit export succeeded after audit insert failed';
+  exception when check_violation then null;
+  end;
+  begin
+    perform public.m5_resolve_support_ticket('00000000-0000-0000-0000-000000000011');
+    raise exception 'Ticket resolution succeeded after audit insert failed';
+  exception when check_violation then null;
+  end;
+  if (select count(*) from public.m5_list_support_tickets('Open', 1)) <> 1 then
+    raise exception 'Ticket change committed despite audit failure';
+  end if;
+end $$;
+reset role;
+insert into auth.users (id, email, raw_app_meta_data)
+  select md5('m5-performance-' || number)::uuid, 'synthetic-' || number || '@example.test', '{}'
+  from generate_series(1, 3000) as fixture(number);
+set role authenticated;
+\timing on
+select count(*) as directory_page_with_lookahead
+from public.m5_user_directory('synthetic-', null, null, 40);
+do $$ begin
+  if (select count(*) from public.m5_user_directory('synthetic-', null, null, 40)) <> 51 then
+    raise exception 'Directory paging failed at 3,000 synthetic accounts';
+  end if;
+  begin
+    perform public.m5_export_user_directory('synthetic-', null, null);
+    raise exception 'Directory export exceeded the record limit';
+  exception when program_limit_exceeded then null;
+  end;
+end $$;
+\timing off
+select 'M5 PostgreSQL checks passed' as result;
+SQL
+} | docker exec -i "$container" psql -h 127.0.0.1 -U postgres -X -v ON_ERROR_STOP=1
