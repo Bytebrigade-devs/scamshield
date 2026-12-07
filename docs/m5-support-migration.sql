@@ -22,7 +22,7 @@ create index if not exists idx_m5_support_tickets_created
 alter table public.support_tickets enable row level security;
 revoke all on table public.support_tickets from public, anon, authenticated, service_role;
 
-create or replace function public.m5_list_support_tickets(p_status text, p_page integer)
+create or replace function public.m5_list_support_tickets(p_status text, p_page integer, p_search text default '', p_category text default null, p_priority text default null)
 returns table (
   id uuid, ticket_number text, user_email text, subject text, category text,
   status text, priority text, created_at timestamptz, updated_at timestamptz
@@ -41,7 +41,10 @@ begin
   end if;
 
   if p_page is null or p_page not between 1 and 9999
-    or (p_status is not null and p_status not in ('Open', 'In Progress', 'Resolved')) then
+    or (p_status is not null and p_status not in ('Open', 'In Progress', 'Resolved'))
+    or p_search is null or length(p_search) > 100 or p_search ~ '[[:cntrl:]]'
+    or (p_category is not null and p_category not in ('Billing', 'Scam Feedback', 'Vault Access', 'General'))
+    or (p_priority is not null and p_priority not in ('High', 'Medium', 'Low')) then
     raise exception 'Invalid support filters' using errcode = '22023';
   end if;
 
@@ -49,7 +52,12 @@ begin
     select ticket.id, ticket.ticket_number, ticket.user_email, ticket.subject, ticket.category,
       ticket.status, ticket.priority, ticket.created_at, ticket.updated_at
     from public.support_tickets as ticket
-    where p_status is null or ticket.status = p_status
+    where (p_status is null or ticket.status = p_status)
+      and (p_category is null or ticket.category = p_category)
+      and (p_priority is null or ticket.priority = p_priority)
+      and (p_search = '' or strpos(lower(ticket.subject), lower(p_search)) > 0
+        or strpos(lower(ticket.user_email), lower(p_search)) > 0
+        or strpos(lower(ticket.ticket_number), lower(p_search)) > 0)
     order by ticket.created_at desc, ticket.id desc
     limit 51 offset ((p_page - 1) * 50);
 end;
@@ -87,9 +95,9 @@ begin
 end;
 $$;
 
-revoke all on function public.m5_list_support_tickets(text, integer) from public, anon, authenticated;
+revoke all on function public.m5_list_support_tickets(text, integer, text, text, text) from public, anon, authenticated;
 revoke all on function public.m5_resolve_support_ticket(uuid) from public, anon, authenticated;
-grant execute on function public.m5_list_support_tickets(text, integer) to authenticated;
+grant execute on function public.m5_list_support_tickets(text, integer, text, text, text) to authenticated;
 grant execute on function public.m5_resolve_support_ticket(uuid) to authenticated;
 
 commit;

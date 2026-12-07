@@ -214,3 +214,23 @@ sequenceDiagram
 ```
 
 Ticket resolution uses the same verification path. PostgreSQL locks the ticket, updates its status and appends the audit row in a single transaction. A retry against an already resolved ticket returns the resolved state without a second audit row.
+
+## Signup overview and support inbox
+
+```mermaid
+sequenceDiagram
+    actor Staff
+    participant Screen as Existing admin screen
+    participant API as Verified staff route
+    participant DB as PostgreSQL
+    Staff->>Screen: Choose signup range
+    Screen->>API: GET analytics for 7, 30 or 90 days
+    API->>DB: Read signup buckets and current statuses
+    DB-->>Screen: Return aggregate chart values
+    Staff->>API: Export overview CSV as administrator
+    API->>DB: Prepare aggregate report and append audit entry
+    DB-->>Screen: Allow download after audit commit
+    Staff->>API: Resolve a support ticket
+    API->>DB: Update ticket and append audit entry atomically
+    DB-->>Screen: Refresh filtered ticket list
+```

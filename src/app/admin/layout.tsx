@@ -56,6 +56,11 @@ export default async function AdminLayout({
 
   return (
     <AdminClientLayout initialRole={resolvedRole}>
+      {process.env.M5_SYNTHETIC_PREVIEW === "1" && (
+        <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          Isolated preview. All records and actions use fictional test data.
+        </p>
+      )}
       {children}
     </AdminClientLayout>
   );

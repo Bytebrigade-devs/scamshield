@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-container="$(docker run -d --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine)"
+container="$(docker run -d --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=scamshield_m5_local postgres:16-alpine)"
 trap 'docker stop "$container" >/dev/null' EXIT
 for attempt in {1..30}; do
   if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then
@@ -31,7 +31,7 @@ insert into auth.users (id, email, raw_app_meta_data) values
   ('00000000-0000-0000-0000-000000000003', 'customer@example.test', '{}');
 insert into public.profiles values ('00000000-0000-0000-0000-000000000003', 'Test', 'Customer');
 SQL
-  cat docs/m2-new-project-setup.sql docs/m5-overview-migration.sql docs/m5-directory-migration.sql docs/m5-audit-migration.sql docs/m5-directory-export-migration.sql docs/m5-support-migration.sql docs/m5-monitoring-migration.sql
+  cat docs/m2-new-project-setup.sql docs/m5-overview-migration.sql docs/m5-directory-migration.sql docs/m5-audit-migration.sql docs/m5-directory-export-migration.sql docs/m5-support-migration.sql docs/m5-monitoring-migration.sql docs/m5-overview-report-migration.sql
   cat <<'SQL'
 insert into public.subscriptions (user_id, plan, status, billing_cycle, started_at, renews_at)
 values ('00000000-0000-0000-0000-000000000003', 'guardian', 'active', 'monthly', now() - interval '1 day', now() + interval '1 day');
@@ -160,16 +160,31 @@ do $$ begin
   end if;
 end $$;
 reset role;
-insert into auth.users (id, email, raw_app_meta_data)
-  select md5('m5-performance-' || number)::uuid, 'synthetic-' || number || '@example.test', '{}'
-  from generate_series(1, 3000) as fixture(number);
+alter table public.audit_logs drop constraint local_test_block_export;
+SQL
+  cat scripts/m5-synthetic-fixtures.sql scripts/m5-synthetic-fixtures.sql
+  cat <<'SQL'
 set role authenticated;
 \timing on
+select public.m5_signup_report(90) ->> 'signupCount' as signup_report_count;
+select count(*) as filtered_ticket_page from public.m5_list_support_tickets(null, 1, 'Synthetic', 'Billing', null);
+select count(*) as filtered_audit_page from public.m5_read_audit_logs('Synthetic entry', null, null, null, null, 30, false);
 select count(*) as directory_page_with_lookahead
 from public.m5_user_directory('synthetic-', null, null, 40);
 do $$ begin
   if (select count(*) from public.m5_user_directory('synthetic-', null, null, 40)) <> 51 then
     raise exception 'Directory paging failed at 3,000 synthetic accounts';
+  end if;
+  if (public.m5_signup_report(90) ->> 'signupCount')::integer is distinct from 3003
+    or (select sum((bucket ->> 'count')::integer) from jsonb_array_elements(public.m5_signup_report(90) -> 'buckets') as bucket) <> 3003
+    or (select sum(value::integer) from jsonb_each_text(public.m5_signup_report(90) -> 'statuses')) <> 3003 then
+    raise exception 'Signup chart, status and total did not reconcile';
+  end if;
+  if public.m5_export_overview(30) -> 'subscriptions' ->> 'guardian' is null then
+    raise exception 'Overview export did not return plan counts';
+  end if;
+  if (select count(*) from public.m5_read_audit_logs('Overview', 'admin', 'CSV_METRICS_EXPORT', null, null, 1, false)) <> 1 then
+    raise exception 'Overview export did not append audit record';
   end if;
   begin
     perform public.m5_export_user_directory('synthetic-', null, null);
@@ -180,4 +195,4 @@ end $$;
 \timing off
 select 'M5 PostgreSQL checks passed' as result;
 SQL
-} | docker exec -i "$container" psql -h 127.0.0.1 -U postgres -X -v ON_ERROR_STOP=1
+} | docker exec -i "$container" psql -h 127.0.0.1 -U postgres -d scamshield_m5_local -X -v ON_ERROR_STOP=1

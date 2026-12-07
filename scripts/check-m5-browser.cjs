@@ -1,6 +1,7 @@
 // Build with NEXT_PUBLIC_M5_MODE=backend before running this loopback-only check.
 const { spawn } = require("node:child_process");
-const { createServer } = require("node:http");
+const { createServer, request } = require("node:http");
+const { createReadStream } = require("node:fs");
 const { readFile } = require("node:fs/promises");
 const assert = require("node:assert/strict");
 const { chromium, expect } = require("@playwright/test");
@@ -17,6 +18,12 @@ const audit = {
   details: "=1+1",
 };
 const calls = [];
+const preview = process.argv.includes("--preview");
+const cloudPreview = process.argv.includes("--cloud-preview");
+const ticket = {
+  id, ticket_number: "SUP-001", user_email: "directory@example.test", subject: "Synthetic support request",
+  category: "Billing", status: "Open", priority: "Medium", created_at: new Date().toISOString(),
+};
 
 function stubSupabase() {
   return createServer(async (req, res) => {
@@ -46,7 +53,31 @@ function stubSupabase() {
       }
       return send(200, [{ ...user, display_name: "Second Page User" }]);
     }
-    if (rpc === "m5_signup_count") return send(200, body.p_days);
+    if (rpc === "m5_signup_report" || rpc === "m5_export_overview") {
+      const asOf = new Date();
+      const signups = {
+        signupCount: body.p_days, asOf: asOf.toISOString(),
+        buckets: Array.from({ length: Math.ceil(body.p_days / 5) }, (_, index) => {
+          const start = asOf.getTime() - (body.p_days - index * 5) * 86400000;
+          return {
+            startAt: new Date(start).toISOString(),
+            endAt: new Date(Math.min(asOf.getTime(), start + 5 * 86400000)).toISOString(),
+            count: Math.min(5, body.p_days - index * 5),
+          };
+        }),
+        statuses: { active: 1, not_subscribed: body.p_days - 1 },
+      };
+      return send(200, rpc === "m5_signup_report" ? signups : {
+        signups, subscriptions: { guardian: 1, sentinel: 0, aegis: 0 },
+      });
+    }
+    if (rpc === "m5_list_support_tickets") {
+      return send(200, !body.p_status || body.p_status === ticket.status ? [ticket] : []);
+    }
+    if (rpc === "m5_resolve_support_ticket") {
+      ticket.status = "Resolved";
+      return send(200, true);
+    }
     if (rpc === "m5_active_subscription_mix") return send(200, { guardian: 1, sentinel: 0, aegis: 0 });
     if (rpc === "m5_operations_summary") {
       return send(200, { openSupportRequests: 5, auditEventsToday: 3, asOf: new Date().toISOString() });
@@ -71,6 +102,53 @@ async function waitForApp(app, appUrl) {
   throw new Error("Local Next.js process did not become ready");
 }
 
+// The owner-only Cloud portal fronts this gateway. Next and the fixture service
+// both stay on loopback. Only the test gateway injects the fictional account.
+function previewGateway(appUrl) {
+  return createServer((incoming, outgoing) => {
+    const path = new URL(incoming.url, appUrl).pathname;
+    if (path === "/") {
+      outgoing.writeHead(302, { Location: "/admin" }).end();
+      return;
+    }
+    if (path === "/download/scamshield-m5.bundle" && incoming.method === "GET" && process.env.M5_PREVIEW_BUNDLE) {
+      const stream = createReadStream(process.env.M5_PREVIEW_BUNDLE);
+      stream.once("error", () => outgoing.writeHead(404).end());
+      stream.once("open", () => {
+        outgoing.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="scamshield-m5.bundle"',
+          "Cache-Control": "no-store",
+        });
+        stream.pipe(outgoing);
+      });
+      return;
+    }
+    if (path !== "/admin" && !path.startsWith("/admin/") &&
+        !path.startsWith("/api/admin/") && !path.startsWith("/_next/") && path !== "/favicon.ico") {
+      outgoing.writeHead(404).end();
+      return;
+    }
+    const upstream = request(appUrl, {
+      method: incoming.method,
+      path: incoming.url,
+      headers: {
+        ...incoming.headers,
+        host: new URL(appUrl).host,
+        authorization: "",
+        cookie: "scamshield_access_token=test-admin",
+      },
+    }, (response) => {
+      const headers = { ...response.headers, "x-m5-preview": "synthetic-test-data" };
+      delete headers["set-cookie"];
+      outgoing.writeHead(response.statusCode, headers);
+      response.pipe(outgoing);
+    });
+    upstream.on("error", () => outgoing.writeHead(502).end());
+    incoming.pipe(upstream);
+  });
+}
+
 async function run() {
   const stub = stubSupabase();
   await new Promise((resolve, reject) => {
@@ -92,15 +170,44 @@ async function run() {
       NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stub.address().port}`,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-test-key",
       NEXT_TELEMETRY_DISABLED: "1",
+      M5_SYNTHETIC_PREVIEW: "1",
     },
   });
   let browser;
   try {
     await waitForApp(app, appUrl);
-    browser = await chromium.launch({ executablePath: process.env.M5_CHROMIUM || "/usr/bin/chromium" });
+    if (cloudPreview) {
+      const gateway = previewGateway(appUrl);
+      await new Promise((resolve, reject) => {
+        gateway.once("error", reject);
+        gateway.listen(3000, "0.0.0.0", resolve);
+      });
+      console.log("Synthetic M5 preview is listening on port 3000.");
+      await new Promise((resolve) => {
+        process.once("SIGINT", resolve);
+        process.once("SIGTERM", resolve);
+        app.once("exit", resolve);
+      });
+      gateway.closeAllConnections();
+      gateway.close();
+      return;
+    }
+    browser = await chromium.launch({
+      headless: !preview,
+      ...(process.platform === "win32" && !process.env.M5_CHROMIUM
+        ? { channel: "msedge" }
+        : { executablePath: process.env.M5_CHROMIUM || "/usr/bin/chromium" }),
+    });
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
+    if (preview) {
+      await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
+      await page.goto(`${appUrl}/admin`);
+      console.log(`Synthetic M5 preview at ${appUrl}/admin. Use this browser window. Close it to stop the preview.`);
+      await page.waitForEvent("close", { timeout: 0 });
+      return;
+    }
     await page.goto(`${appUrl}/admin/users`);
     await expect(page.getByText("You do not have access to the admin console")).toBeVisible();
     await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
@@ -151,7 +258,27 @@ async function run() {
     await page.getByRole("main").getByRole("combobox").selectOption("Last 7 days");
     await expect(page.getByText("Accounts created in the last 7 days")).toBeVisible();
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^7$/ })).toBeVisible();
-    await expect(page.getByText("5", { exact: true })).toBeVisible();
+    await expect(page.getByText("Open support requests", { exact: true }).locator("..").getByText("5", { exact: true })).toBeVisible();
+
+    await expect(page.getByText("Current subscription status of accounts created in the selected period.")).toBeVisible();
+    await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
+    const overviewDownload = page.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const downloadedOverview = await overviewDownload;
+    assert(downloadedOverview, "Overview response did not produce a browser download");
+    const overviewCsv = await readFile(await downloadedOverview.path(), "utf8");
+    assert.match(overviewCsv, /Signups total/);
+    assert.match(overviewCsv, /Estimated monthly revenue/);
+
+    await page.goto(`${appUrl}/admin/support-inbox`);
+    await expect(page.getByText("Synthetic support request").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send reply" })).toBeDisabled();
+    await page.getByRole("button", { name: "Mark resolved" }).click();
+    await expect(page.getByText("No tickets match these filters.")).toBeVisible();
+    await page.getByRole("main").getByRole("combobox").first().selectOption("Resolved");
+    await expect(page.getByText("Synthetic support request").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+    assert(calls.some(({ rpc }) => rpc === "m5_resolve_support_ticket"));
 
     await page.goto(`${appUrl}/admin/safety-scores`);
     await expect(page.getByText("Not scored yet. No approved score data is available.")).toBeVisible();

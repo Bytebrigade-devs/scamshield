@@ -410,11 +410,31 @@ test('analytics: signup count uses the selected rolling window and validates fil
   const get = adminRouteWith('analytics', async () => ({
     user: SUPPORT_USER,
     db: { rpc: async (name, args) => {
-      assert.equal(name, 'm5_signup_count');
+      assert.equal(name, 'm5_signup_report');
       assert.equal(args.p_days, 7);
-      return { data: 0 };
+      return { data: { signupCount: 0, asOf: '2026-12-07T00:00:00Z', buckets: [], statuses: {} } };
     } },
   }));
   assert.equal((await get(directoryRequest('days=7'))).body.signupCount, 0);
   assert.equal((await get(directoryRequest('days=10'))).status, 400);
+});
+
+test('analytics: overview CSV includes signup groups and list-price revenue', async () => {
+  const post = adminRouteWith('analytics', async () => ({
+    user: ADMIN_USER,
+    db: { rpc: async (name) => {
+      assert.equal(name, 'm5_export_overview');
+      return { data: {
+        signups: { signupCount: 1, asOf: '2026-12-07', buckets: [
+          { startAt: '2026-11-30', endAt: '2026-12-07', count: 1 },
+        ], statuses: { active: 1 } },
+        subscriptions: { sentinel: 10, guardian: 25, aegis: 5 },
+      } };
+    } },
+  }), 'POST');
+  const response = await post(directoryRequest('days=7'));
+  assert.equal(response.status, 200);
+  const csv = await response.text();
+  assert.match(csv, /"Signups total","Last 7 days"/);
+  assert.match(csv, /"Estimated monthly revenue","Total","","2026-12-07","","","39600"/);
 });

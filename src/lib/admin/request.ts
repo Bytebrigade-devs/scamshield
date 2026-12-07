@@ -38,7 +38,7 @@ export function isCrossOrigin(request: NextRequest) {
 }
 
 export async function denyAdminExport(db: NonNullable<Awaited<ReturnType<typeof requireAdminStaff>>["db"]>,
-    target: "Audit log" | "User directory") {
+    target: "Audit log" | "User directory" | "Overview") {
   try {
     const { error } = await db.rpc("m5_record_export_denial", { p_target: target });
     if (!error || error.code === "42501") {

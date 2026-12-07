@@ -3,6 +3,13 @@
 import React, { useState } from "react";
 import { Search, ShieldCheck, ChevronDown, CheckCircle2, Send, UserPlus } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
+import { adminBackendMode, adminPageMessage, useAdminPage } from "@/lib/admin/use-admin-page";
+import type { SupportMessage } from "@/lib/types/admin";
+
+type TicketRow = {
+  id: string; ticketNumber: string; email: string; subject: string;
+  category: string; status: string; priority: string; createdAt: string;
+};
 
 
 export default function AdminSupportInboxPage() {
@@ -14,7 +21,24 @@ export default function AdminSupportInboxPage() {
   const [statusFilter, setStatusFilter] = useState("Open");
   const [replyText, setReplyText] = useState("");
 
-  const filteredTickets = supportTickets.filter((t) => {
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [resolving, setResolving] = useState(false);
+  const [resolutionError, setResolutionError] = useState<string | null>(null);
+  const params = new URLSearchParams({ search: searchTerm, page: String(page) });
+  if (statusFilter !== "All") params.set("status", statusFilter);
+  if (categoryFilter !== "All") params.set("category", categoryFilter);
+  if (priorityFilter !== "All") params.set("priority", priorityFilter);
+  const inbox = useAdminPage<TicketRow>(`/api/admin/tickets?${params}`, "tickets", revision);
+  const backendTickets = inbox.state === "ready" ? inbox.rows.map((ticket) => {
+    const openedDate = new Date(ticket.createdAt).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo" });
+    return {
+      ...ticket, user: ticket.email, age: openedDate, openedDate, accountStatus: "Unavailable",
+      messages: [] as SupportMessage[], relatedAuditEntry: undefined,
+    };
+  }) : [];
+
+  const filteredTickets = adminBackendMode ? backendTickets : supportTickets.filter((t) => {
     const matchesSearch =
       t.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
       t.user.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -32,17 +56,38 @@ export default function AdminSupportInboxPage() {
   });
 
   const selectedTicket =
-    supportTickets.find((t) => t.id === selectedTicketId) || filteredTickets[0] || supportTickets[0];
+    (adminBackendMode ? backendTickets : supportTickets).find((t) => t.id === selectedTicketId) ||
+    filteredTickets[0] || (adminBackendMode ? undefined : supportTickets[0]);
 
   const handleSendReply = () => {
-    if (!replyText.trim() || !selectedTicket) return;
+    if (adminBackendMode || !replyText.trim() || !selectedTicket) return;
     replyToTicket(selectedTicket.id, replyText);
     setReplyText("");
   };
 
-  const handleMarkResolved = () => {
+  const handleMarkResolved = async () => {
     if (!selectedTicket) return;
-    resolveTicket(selectedTicket.id);
+    if (!adminBackendMode) {
+      resolveTicket(selectedTicket.id);
+      return;
+    }
+    setResolving(true);
+    setResolutionError(null);
+    try {
+      const response = await fetch(`/api/admin/tickets/${encodeURIComponent(selectedTicket.id)}/resolve`, { method: "PATCH" });
+      if (response.status === 403 || response.status === 401) {
+        setResolutionError("Staff access is required to resolve requests.");
+        setRevision((value) => value + 1);
+      } else if (!response.ok) {
+        setResolutionError("Could not resolve the ticket. Refresh the list and try again.");
+      } else {
+        setRevision((value) => value + 1);
+      }
+    } catch {
+      setResolutionError("Could not resolve the ticket. Refresh the list and try again.");
+    } finally {
+      setResolving(false);
+    }
   };
 
   return (
@@ -52,23 +97,26 @@ export default function AdminSupportInboxPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Support inbox</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Review and resolve user requests. Synthetic data only.
+            {adminBackendMode ? "Review and resolve ticket summaries. Replies and assignments are unavailable." : "Review and resolve user requests. Synthetic data only."}
           </p>
         </div>
 
         <div className="relative self-start sm:self-auto">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
             className="appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-9 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:border-teal-600 shadow-sm"
           >
             <option value="Open">Status: Open</option>
+            {adminBackendMode && <option value="In Progress">Status: In progress</option>}
             <option value="Resolved">Status: Resolved</option>
             <option value="All">Status: All</option>
           </select>
           <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
       </div>
+
+      {resolutionError && <p role="alert" className="text-sm text-red-700">{resolutionError}</p>}
 
       {/* Zero Knowledge Privacy Notice */}
       <div className="bg-teal-50/60 border border-teal-200 rounded-xl p-4 flex items-start gap-3">
@@ -82,26 +130,26 @@ export default function AdminSupportInboxPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Open requests</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">7</div>
-          <div className="text-xs text-slate-500 mt-1">Matches the Overview count</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{adminBackendMode ? "—" : "7"}</div>
+          <div className="text-xs text-slate-500 mt-1">{adminBackendMode ? "Unavailable in this inbox" : "Matches the Overview count"}</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Waiting on user</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">2</div>
-          <div className="text-xs text-slate-500 mt-1">Reply sent, no answer yet</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{adminBackendMode ? "—" : "2"}</div>
+          <div className="text-xs text-slate-500 mt-1">{adminBackendMode ? "Unavailable in this inbox" : "Reply sent, no answer yet"}</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">Resolved this week</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">12</div>
-          <div className="text-xs text-slate-500 mt-1">Synthetic sample</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{adminBackendMode ? "—" : "12"}</div>
+          <div className="text-xs text-slate-500 mt-1">{adminBackendMode ? "Unavailable in this inbox" : "Synthetic sample"}</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div className="text-sm font-medium text-slate-600">First response</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">3 h</div>
-          <div className="text-xs text-slate-500 mt-1">Median, last 7 days</div>
+          <div className="text-3xl font-bold text-slate-900 mt-2">{adminBackendMode ? "—" : "3 h"}</div>
+          <div className="text-xs text-slate-500 mt-1">{adminBackendMode ? "Unavailable in this inbox" : "Median, last 7 days"}</div>
         </div>
       </div>
 
@@ -113,7 +161,8 @@ export default function AdminSupportInboxPage() {
               type="text"
               placeholder="Search subject or user"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              maxLength={adminBackendMode ? 100 : undefined}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
               className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-teal-600 shadow-sm"
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -122,15 +171,21 @@ export default function AdminSupportInboxPage() {
           <div className="relative w-full sm:w-40">
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
               className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
             >
               <option value="All">Category: All</option>
               <option value="Billing">Billing</option>
+              {adminBackendMode ? <>
+                <option value="Scam Feedback">Scam Feedback</option>
+                <option value="Vault Access">Vault Access</option>
+                <option value="General">General</option>
+              </> : <>
               <option value="Checker">Checker</option>
               <option value="Account">Account</option>
               <option value="Login">Login</option>
               <option value="Vault">Vault</option>
+              </>}
             </select>
             <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
@@ -138,12 +193,12 @@ export default function AdminSupportInboxPage() {
           <div className="relative w-full sm:w-40">
             <select
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
               className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
             >
               <option value="All">Priority: All</option>
               <option value="High">Priority: High</option>
-              <option value="Normal">Priority: Normal</option>
+              <option value={adminBackendMode ? "Medium" : "Normal"}>Priority: {adminBackendMode ? "Medium" : "Normal"}</option>
               <option value="Low">Priority: Low</option>
             </select>
             <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -151,7 +206,7 @@ export default function AdminSupportInboxPage() {
         </div>
 
         <div className="text-xs text-slate-500 font-medium self-end sm:self-auto">
-          Showing {filteredTickets.length} of 7 open requests
+          {adminBackendMode ? `Rows on page: ${filteredTickets.length}` : `Showing ${filteredTickets.length} of 7 open requests`}
         </div>
       </div>
 
@@ -171,6 +226,13 @@ export default function AdminSupportInboxPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
+                {adminBackendMode && filteredTickets.length === 0 && (
+                  <tr><td colSpan={5} className="px-5 py-4 text-slate-600" role="status">
+                    {adminPageMessage(inbox.state, "tickets")}
+                    {inbox.state === "error" && <button onClick={() => setRevision(revision + 1)}
+                      className="ml-2 text-teal-800 underline">Retry</button>}
+                  </td></tr>
+                )}
                 {filteredTickets.map((ticket) => {
                   const isSelected = ticket.id === selectedTicket?.id;
                   return (
@@ -235,6 +297,14 @@ export default function AdminSupportInboxPage() {
               </tbody>
             </table>
           </div>
+          {adminBackendMode && (
+            <div className="flex items-center gap-3 px-5 py-3 text-xs text-slate-600">
+              <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+              <span>Page {page}</span>
+              <button disabled={inbox.state !== "ready" || inbox.nextPage === null}
+                onClick={() => { if (inbox.state === "ready" && inbox.nextPage) setPage(inbox.nextPage); }}>Next</button>
+            </div>
+          )}
         </div>
 
         {/* Right Ticket Detail Pane (5 cols) */}
@@ -282,7 +352,7 @@ export default function AdminSupportInboxPage() {
                 <span className="inline-flex items-center gap-1 font-semibold text-slate-900">
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      selectedTicket.accountStatus === "Suspended"
+                      adminBackendMode ? "bg-slate-400" : selectedTicket.accountStatus === "Suspended"
                         ? "bg-red-500"
                         : "bg-emerald-500"
                     }`}
@@ -299,6 +369,7 @@ export default function AdminSupportInboxPage() {
               </div>
 
               <div className="space-y-3">
+                {adminBackendMode && <p className="text-xs text-slate-500">Conversation history is unavailable.</p>}
                 {selectedTicket.messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -335,7 +406,8 @@ export default function AdminSupportInboxPage() {
             <div className="space-y-3">
               <textarea
                 rows={3}
-                placeholder="Write a reply..."
+                placeholder={adminBackendMode ? "Replies unavailable" : "Write a reply..."}
+                disabled={adminBackendMode}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 shadow-sm"
@@ -345,6 +417,7 @@ export default function AdminSupportInboxPage() {
                 <button
                   type="button"
                   onClick={handleSendReply}
+                  disabled={adminBackendMode}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition shadow-sm"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -354,14 +427,16 @@ export default function AdminSupportInboxPage() {
                 <button
                   type="button"
                   onClick={handleMarkResolved}
+                  disabled={adminBackendMode && (resolving || selectedTicket.status === "Resolved")}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Mark resolved</span>
+                  <span>{resolving ? "Resolving…" : "Mark resolved"}</span>
                 </button>
 
                 <button
                   type="button"
+                  disabled={adminBackendMode}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-slate-400" />
@@ -370,7 +445,7 @@ export default function AdminSupportInboxPage() {
               </div>
 
               <p className="text-[11px] text-slate-400">
-                Replies and status changes are written to the audit log.
+                {adminBackendMode ? "Ticket resolution is written to the audit log." : "Replies and status changes are written to the audit log."}
               </p>
             </div>
           </div>

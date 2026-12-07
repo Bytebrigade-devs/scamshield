@@ -8,6 +8,8 @@ import {
   initialScamChecksPerWeek,
 } from "@/lib/seed-data";
 
+import { downloadAdminCsv } from "@/lib/admin/download-admin-csv";
+
 const useBackend = process.env.NEXT_PUBLIC_M5_MODE === "backend";
 
 type SubscriptionOverview = {
@@ -26,7 +28,12 @@ export default function AdminOverviewPage() {
   const [timeRange, setTimeRange] = useState("Last 30 days");
 
   const days = Number(timeRange.split(" ")[1]);
-  const [signups, setSignups] = useState<{ days: number; count: number | null }>();
+  const [signups, setSignups] = useState<{ days: number; report: {
+    signupCount: number; buckets: { startAt: string; count: number }[];
+    statuses: Record<string, number>;
+  } | null }>();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [overview, setOverview] = useState<OverviewState>({ kind: "loading" });
   const [operations, setOperations] = useState<{
     openSupportRequests: number; auditEventsToday: number;
@@ -77,14 +84,34 @@ export default function AdminOverviewPage() {
         });
         if (!response.ok) throw new Error("Signup count request failed");
         const data = await response.json();
-        if (!controller.signal.aborted) setSignups({ days, count: data.signupCount });
+        if (!controller.signal.aborted) setSignups({ days, report: data });
       } catch {
-        if (!controller.signal.aborted) setSignups({ days, count: null });
+        if (!controller.signal.aborted) setSignups({ days, report: null });
       }
     }
     void loadSignups();
     return () => controller.abort();
   }, [days]);
+
+  const report = signups?.days === days ? signups.report : null;
+  const signupMessage = signups?.days === days ? "Unavailable" : "Loading…";
+  const dateLabel = new Intl.DateTimeFormat("en-LK", { day: "numeric", month: "short", timeZone: "Asia/Colombo" });
+  const signupBars = useBackend ? (report?.buckets ?? []).map((bucket) => ({
+    period: dateLabel.format(new Date(bucket.startAt)), signups: bucket.count,
+  })) : initialSignupsOverTime;
+  const barMax = useBackend ? Math.max(1, ...signupBars.map((bar) => bar.signups)) : 28;
+  const statusBars: readonly (readonly [string, string, string, number])[] = [
+    ["active", "Active", "#0F766E", 40], ["trialing", "Trialing", "#0D9488", 35],
+    ["cancelled", "Cancelled", "#475569", 15], ["not_subscribed", "No plan yet", "#94A3B8", 30],
+    ...(useBackend ? [["past_due", "Past due", "#475569", 0], ["suspended", "Suspended (plan)", "#475569", 0]] as const : []),
+  ] as const;
+
+  async function exportOverview() {
+    if (!useBackend) return exportCsvData("Overview");
+    setExporting(true);
+    setExportError(await downloadAdminCsv(`/api/admin/analytics?days=${days}`, "scamshield-overview.csv"));
+    setExporting(false);
+  }
 
   const summary = overview.kind === "ready" ? overview.data : null;
   const status = overview.kind === "loading" ? "Loading…" : "Unavailable";
@@ -100,7 +127,7 @@ export default function AdminOverviewPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Overview</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {useBackend
-              ? "Signup, subscription and available operations counts use the backend. Scam-check totals and charts are synthetic."
+              ? "Signup, subscription and available operations counts use the backend. Scam-check figures are synthetic."
               : "Synthetic data only. Last 30 days (Sep 21 to Oct 20, 2026)."}
           </p>
         </div>
@@ -120,14 +147,17 @@ export default function AdminOverviewPage() {
           </div>
 
           <button
-            onClick={() => exportCsvData("Overview")}
+            onClick={exportOverview}
+            disabled={exporting || (useBackend && !report)}
             className="inline-flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg px-3.5 py-2 text-sm font-medium transition shadow-sm"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>{useBackend ? "Export demo CSV" : "Export CSV"}</span>
+            <span>{exporting ? "Exporting…" : "Export CSV"}</span>
           </button>
         </div>
       </div>
+
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
 
       {/* 4 Top KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -136,7 +166,7 @@ export default function AdminOverviewPage() {
           <div className="text-sm font-medium text-slate-600">Signups</div>
           <div className="text-3xl font-bold text-slate-900 mt-2" aria-live="polite">
             {useBackend
-              ? (signups?.days !== days ? "Loading…" : signups.count === null ? "Unavailable" : integer.format(signups.count))
+              ? (report ? integer.format(report.signupCount) : signupMessage)
               : "120"}
           </div>
           <div className="text-xs text-slate-500 mt-1">
@@ -193,13 +223,15 @@ export default function AdminOverviewPage() {
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
           <div>
             <h2 className="text-base font-bold text-slate-900">Signups over time</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Signups per 5–day period (total 120)</p>
+            <p className="text-xs text-slate-500 mt-0.5">{useBackend ? "Five-day periods; the last period may be shorter" : "Signups per 5–day period (total 120)"}</p>
           </div>
 
-          <div className="mt-8">
-            <div className="flex items-end justify-between gap-3 h-48 pt-6 pb-2 border-b border-slate-200">
-              {initialSignupsOverTime.map((item) => {
-                const heightPct = (item.signups / 28) * 100;
+          <div className="mt-8 overflow-x-auto">
+            {useBackend && !report && <p role="status" className="text-sm text-slate-500">{signupMessage}</p>}
+            <div className="flex items-end justify-between gap-3 h-48 pt-6 pb-2 border-b border-slate-200"
+              style={useBackend ? { minWidth: signupBars.length * 42 } : undefined}>
+              {signupBars.map((item) => {
+                const heightPct = (item.signups / barMax) * 100;
                 return (
                   <div key={item.period} className="flex-1 flex flex-col items-center gap-2 group">
                     <span className="text-xs font-semibold text-slate-700 group-hover:text-teal-700">
@@ -230,58 +262,30 @@ export default function AdminOverviewPage() {
           <div>
             <div className="flex items-baseline justify-between">
               <h2 className="text-base font-bold text-slate-900">Signups by status</h2>
-              <span className="text-xs text-slate-500 font-medium">Total 120</span>
+              <span className="text-xs text-slate-500 font-medium">{useBackend ? (report ? `Total ${report.signupCount}` : signupMessage) : "Total 120"}</span>
             </div>
 
             <div className="mt-7 space-y-5">
-              {/* Active */}
-              <div>
-                <div className="flex justify-between text-sm font-medium mb-1.5">
-                  <span className="text-slate-700">Active</span>
-                  <span className="text-slate-900 font-semibold">40</span>
-                </div>
-                <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                  <div className="bg-[#0F766E] h-full rounded-full" style={{ width: "33.3%" }}></div>
-                </div>
-              </div>
-
-              {/* Trialing */}
-              <div>
-                <div className="flex justify-between text-sm font-medium mb-1.5">
-                  <span className="text-slate-700">Trialing</span>
-                  <span className="text-slate-900 font-semibold">35</span>
-                </div>
-                <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                  <div className="bg-[#0D9488] h-full rounded-full" style={{ width: "29.1%" }}></div>
-                </div>
-              </div>
-
-              {/* Cancelled */}
-              <div>
-                <div className="flex justify-between text-sm font-medium mb-1.5">
-                  <span className="text-slate-700">Cancelled</span>
-                  <span className="text-slate-900 font-semibold">15</span>
-                </div>
-                <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                  <div className="bg-[#475569] h-full rounded-full" style={{ width: "12.5%" }}></div>
-                </div>
-              </div>
-
-              {/* No plan yet */}
-              <div>
-                <div className="flex justify-between text-sm font-medium mb-1.5">
-                  <span className="text-slate-700">No plan yet</span>
-                  <span className="text-slate-900 font-semibold">30</span>
-                </div>
-                <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                  <div className="bg-[#94A3B8] h-full rounded-full" style={{ width: "25%" }}></div>
-                </div>
-              </div>
+              {(!useBackend || report) && statusBars.map(([key, label, color, demoCount]) => {
+                const count = useBackend ? report?.statuses[key] ?? 0 : demoCount;
+                const total = useBackend ? report?.signupCount ?? 0 : 120;
+                return (
+                  <div key={key}>
+                    <div className="flex justify-between text-sm font-medium mb-1.5">
+                      <span className="text-slate-700">{label}</span>
+                      <span className="text-slate-900 font-semibold">{count}</span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                      <div className="h-full rounded-full" style={{ backgroundColor: color, width: `${total ? count / total * 100 : 0}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           <div className="text-xs text-slate-400 pt-4 border-t border-slate-100 mt-4">
-            Aggregated counts only. Customer identities remain decoupled from analytics telemetry.
+            {useBackend ? "Current subscription status of accounts created in the selected period." : "Aggregated counts only. Customer identities remain decoupled from analytics telemetry."}
           </div>
         </div>
       </div>

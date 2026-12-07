@@ -111,7 +111,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if p_target is null or p_target not in ('Audit log', 'User directory') then
+  if p_target is null or p_target not in ('Audit log', 'User directory', 'Overview') then
     raise exception 'Invalid export target' using errcode = '22023';
   end if;
   insert into public.audit_logs (admin_id, admin_email, admin_role, action, target_identifier, details)
