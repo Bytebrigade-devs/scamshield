@@ -143,6 +143,7 @@ function adminRouteWith(route, verifiedUser, method = "GET") {
   }, { Request, URL });
   return load(`src/app/api/admin/${route}/route.ts`, {
     '@/lib/admin/request': adminRequest,
+    '@/lib/admin/rbac': rbac,
     '@/lib/plans': load('src/lib/plans.ts'),
     '@/lib/csv-export': load('src/lib/csv-export.ts'),
   }, { URL, Set, Response })[method];
@@ -275,9 +276,9 @@ function auditRequest(query = '') {
   return { ...overviewRequest('session'), url: `https://scamshield.test/api/admin/audit-logs?${query}` };
 }
 
-test('audit: staff can read a filtered page with only approved fields', async () => {
+test('audit: admins can read a filtered page with only approved fields', async () => {
   const get = adminRouteWith('audit-logs', async () => ({
-    user: SUPPORT_USER,
+    user: ADMIN_USER,
     db: { rpc: async (name, args) => {
       assert.equal(name, 'm5_read_audit_logs');
       assert.equal(args.p_search, 'staff');
@@ -301,7 +302,9 @@ test('audit: staff can read a filtered page with only approved fields', async ()
 test('audit: invalid filters never read records and support export denial is recorded', async () => {
   const calls = [];
   const db = { rpc: async (name) => { calls.push(name); return { data: null }; } };
-  const get = adminRouteWith('audit-logs', async () => ({ user: SUPPORT_USER, db }));
+  const get = adminRouteWith('audit-logs', async () => ({ user: ADMIN_USER, db }));
+  const supportGet = adminRouteWith('audit-logs', async () => ({ user: SUPPORT_USER, db }));
+  assert.equal((await supportGet(auditRequest())).status, 403);
   const post = adminRouteWith('audit-logs', async () => ({ user: SUPPORT_USER, db }), 'POST');
   for (const query of ['from=2026-02-29', 'from=2026-12-01&to=2026-11-30', 'page=99999', 'role=owner']) {
     assert.equal((await get(auditRequest(query))).status, 400);

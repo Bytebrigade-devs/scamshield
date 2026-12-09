@@ -269,17 +269,18 @@ async function run() {
 
     await context.addCookies([{ name: "scamshield_access_token", value: "test-support", url: appUrl }]);
     await page.reload();
-    await expect(page.getByText("audit@example.test")).toBeVisible();
-    await page.getByRole("button", { name: "Export CSV" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Administrator access is required to export." })).toBeVisible();
+    await expect(page.getByText("Administrator access is required to read the audit log.")).toBeVisible();
+    await expect(page.getByText("audit@example.test")).toHaveCount(0);
+    assert.equal((await context.request.get(`${appUrl}/api/admin/audit-logs`)).status(), 403);
+    assert.equal((await context.request.post(`${appUrl}/api/admin/audit-logs`)).status(), 403);
     assert(calls.some(({ rpc }) => rpc === "m5_record_export_denial"));
 
     await page.goto(`${appUrl}/admin`);
     await expect(page.getByText("LKR 990", { exact: true })).toBeVisible();
-    await expect(page.getByText("Accounts created in the last 30 days")).toBeVisible();
+    await expect(page.getByText("All registered accounts created in the last 30 Sri Lanka calendar days")).toBeVisible();
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^30$/ })).toBeVisible();
     await page.getByRole("main").getByRole("combobox").selectOption("Last 7 days");
-    await expect(page.getByText("Accounts created in the last 7 days")).toBeVisible();
+    await expect(page.getByText("All registered accounts created in the last 7 Sri Lanka calendar days")).toBeVisible();
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^7$/ })).toBeVisible();
     await expect(page.getByText("Open support requests", { exact: true }).locator("..").getByText("5", { exact: true })).toBeVisible();
 

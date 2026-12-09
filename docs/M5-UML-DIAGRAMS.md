@@ -122,78 +122,69 @@ sequenceDiagram
 
 ## 4. Entity-Relationship (ER) & Schema Diagram
 
+This diagram shows foreign keys in the deployed 0001–0010 model and the proposed 0011 assignee change. Directory and aggregate results are functions, with no M5 views or event tables.
+
 ```mermaid
 erDiagram
     AUTH_USERS {
         uuid id PK
-        string email
-        string app_metadata_role "admin | support"
     }
-
-    USERS_VIEW {
-        uuid id PK
-        string name
-        string email
-        string plan "Sentinel | Guardian | Aegis"
-        string status "Active | Trialing | Cancelled | Suspended"
-        date joined
-        int checks_count
-        int vault_count
-        numeric billing_amount
+    SUBSCRIPTIONS {
+        uuid user_id PK,FK
     }
-
-    AUDIT_LOGS {
-        uuid id PK
-        uuid admin_id FK
-        string admin_email
-        string admin_role
-        string action
-        string target_identifier
-        text details
-        string ip_address
-        timestamp created_at
-    }
-
     SUPPORT_TICKETS {
         uuid id PK
-        string ticket_number
+        text ticket_number UK
         uuid user_id FK
-        string user_email
-        string subject
-        string category
-        string status "Open | In Progress | Resolved"
-        string priority
+        uuid assigned_to FK
+        text user_email
+        text subject
+        text category
+        text status
+        text priority
         text internal_notes
-        timestamp created_at
+        timestamptz created_at
+        timestamptz updated_at
     }
-
-    VERDICT_FEEDBACK {
+    SUPPORT_MESSAGES {
         uuid id PK
-        string check_id
-        uuid user_id FK
-        string user_email
-        string taxonomy_category
-        string system_verdict
-        string user_reaction "False Positive | False Negative | Helpful"
-        text user_comment
-        string status
-        timestamp created_at
+        uuid ticket_id FK
+        uuid author_id FK
+        text author_type
+        text body
+        timestamptz created_at
     }
-
-    ANALYTICS_EVENTS {
+    M5_SUBSCRIPTION_SUSPENSIONS {
+        uuid user_id PK,FK
+        text previous_status
+        text plan
+        text billing_cycle
+        timestamptz started_at
+        timestamptz renews_at
+        timestamptz cancelled_at
+    }
+    AUDIT_LOGS {
         uuid id PK
-        string event_name
-        string source_module
-        string visitor_id
-        jsonb metadata
-        timestamp created_at
+        uuid admin_id "historical actor UUID"
+        uuid target_user_id "historical target UUID"
+        text admin_email
+        text admin_role
+        text action
+        text target_identifier
+        text details
+        text ip_address
+        text user_agent
+        timestamptz created_at
     }
-
-    ADMIN_USERS ||--o{ AUDIT_LOGS : performs
-    USERS_VIEW ||--o{ SUPPORT_TICKETS : submits
-    USERS_VIEW ||--o{ VERDICT_FEEDBACK : reports
-    USERS_VIEW ||--o{ ANALYTICS_EVENTS : triggers
+    AUTH_USERS |o--o{ SUPPORT_TICKETS : "owns, delete cascades"
+    AUTH_USERS |o--o{ SUPPORT_TICKETS : "assigned, 0011 proposes delete set null"
+    AUTH_USERS |o--o{ SUPPORT_MESSAGES : "authors, delete sets null"
+    SUPPORT_TICKETS ||--o{ SUPPORT_MESSAGES : "contains, delete cascades"
+    AUTH_USERS ||--o| SUBSCRIPTIONS : "owns, delete cascades"
+    SUBSCRIPTIONS ||--o| M5_SUBSCRIPTION_SUSPENSIONS : "has snapshot, delete cascades"
 ```
+
+Audit entries intentionally have no foreign keys to Auth users. Migration 0012 changes function permissions and calendar boundaries. Migration 0013 adds a steward-only function. Neither adds a table relationship.
 
 ## Backend read and audited write paths
 

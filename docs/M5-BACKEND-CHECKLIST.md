@@ -74,7 +74,7 @@ Start with the existing approved M2 setup for profiles, subscriptions and Auth. 
 
 Do not use the historical all-in-one `m5-schema.sql` alongside those drafts. No shared database has been modified. The PostgreSQL script checks role boundaries, audit attribution, resolution idempotence, rollback on audit failure and pagination with generated accounts. `NEXT_PUBLIC_M5_MODE=backend pnpm build` followed by `node scripts/check-m5-browser.cjs` exercises the actual Next.js routes and screens with loopback test Auth and database responses. Set `M5_CHROMIUM` if the Chromium executable is elsewhere.
 
-Backend mode replaces demo accounts and logs in the directory and audit screens. Directory rows use the validated account projection and show unavailable checker/vault counts. Audit uses inclusive UTC calendar-date filters and paginates. Both export the selected filters, up to 500 rows. Support-role attempts through the web API are audited; anonymous access remains denied at the gate and general denial logging still needs an agreed policy. The support read/resolution APIs are available locally. Backend mode connects the inbox to staff-only listing and resolution. Replies and threads are available. Customer navigation remains pending M2 review. Monitoring reads open ticket and audit counts from M5 tables only. Funnel, referral and checker analytics remain dependent on named team contracts.
+Backend mode replaces demo accounts and logs in the directory and audit screens. Directory rows use the validated account projection and show unavailable checker/vault counts. Proposed 0012 makes audit filters inclusive Asia/Colombo calendar dates and paginates. Both export the selected filters, up to 500 rows. Support-role attempts through the web API are audited; anonymous access remains denied at the gate and general denial logging still needs an agreed policy. The support read/resolution APIs are available locally. Backend mode connects the inbox to staff-only listing and resolution. Replies and threads are available. Customer navigation remains pending M2 review. Monitoring reads open ticket and audit counts from M5 tables only. Funnel, referral and checker analytics remain dependent on named team contracts.
 
 ## Safety score handoff
 
@@ -82,7 +82,7 @@ M5 owns the administrative cohort view and its privacy/availability labels. Sura
 
 ## Signup report and Windows preview
 
-The selected 7-, 30-, or 90-day window is a rolling period measured at request time. The chart uses five-day buckets with a shorter final bucket when necessary. The breakdown groups these accounts by their **current recorded subscription status**, including no subscription, past due and suspended plan. It does not reconstruct historical transitions or prove account access was revoked. The overview CSV includes one section each for signup totals, buckets, statuses and the current monthly list-price estimate by tier. The audit entry and report snapshot are prepared by one database function.
+The selected 7-, 30-, or 90-day window is a Asia/Colombo calendar-day period including today through request time. The chart uses five-day buckets with a shorter final bucket when necessary. The breakdown groups these accounts by their **current recorded subscription status**, including no subscription, past due and suspended plan. It does not reconstruct historical transitions or prove account access was revoked. The overview CSV includes one section each for signup totals, buckets, statuses and the current monthly list-price estimate by tier. The audit entry and report snapshot are prepared by one database function.
 
 From a Windows clone of the feature branch, open PowerShell with Node 24, pnpm 11.25.0 and Microsoft Edge installed:
 
@@ -100,4 +100,11 @@ A Git bundle can restore the unpublished branch on Windows with `git clone -b fe
 
 ## Steward update
 
-The shared-dev project is also the deployed database. No database access or migrations were attempted. The canonical drafts are now numbered 0001–0010 under `supabase/drafts/`. See [the technical handoff](M5-TECHNICAL-HANDOFF.md) for the complete ordered schema, grants, local validation and rollback plan. Local fixtures stay in the disposable container.
+The shared-dev project is also the deployed database. The steward reports 0001–0010 applied and verified on 8 December 2026. This work did not access shared Supabase or apply corrections. The applied drafts retain numbers 0001–0010; proposed corrections are 0011–0013 under `supabase/drafts/`. See [the technical handoff](M5-TECHNICAL-HANDOFF.md) for the complete ordered schema, grants, local validation and rollback plan. Local fixtures stay in the disposable container.
+
+### 8 December migration follow-up
+
+- M5-02 and M5-05 report all registered accounts and use Sri Lanka calendar days where a dashboard day range is selected. Funnel data still needs its own contract.
+- M5-09 adds the proposed owner-only recovery for expired suspensions. It does not extend or restore paid access. M5-10 and M5-11 restrict full audit reads and exports to admins in proposed 0012 and in the app.
+- M5-12 hides the priority filter and preserves ticket-owner and message deletion cascades pending the retention decision. Proposed 0011 clears deleted assignees while preserving tickets owned by other users.
+- M5-17 now diagrams only implemented M5 tables and marks the proposed FK change. The steward handoff includes the two-account positive-path checklist and immutable migration ledger procedure.

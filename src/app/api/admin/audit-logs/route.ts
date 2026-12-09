@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { adminResponse, denyAdminExport, isCrossOrigin, requireAdminStaff } from "@/lib/admin/request";
+import { canReadAuditLogs } from "@/lib/admin/rbac";
 import { generateAdminCsv } from "@/lib/csv-export";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +17,9 @@ const validDate = (value: string | null) => {
 async function readAuditLogs(request: NextRequest, exporting: boolean) {
   const access = await requireAdminStaff(request);
   if (access.response) return access.response;
-  if (exporting && access.role !== "admin") {
-    return denyAdminExport(access.db, "Audit log");
+  if (!canReadAuditLogs(access.role)) {
+    return exporting ? denyAdminExport(access.db, "Audit log")
+      : adminResponse({ error: "Administrator access is required to read the audit log." }, 403);
   }
 
   const params = new URL(request.url).searchParams;

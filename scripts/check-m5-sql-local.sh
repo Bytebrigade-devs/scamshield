@@ -31,7 +31,7 @@ insert into auth.users (id, email, raw_app_meta_data) values
   ('00000000-0000-0000-0000-000000000003', 'customer@example.test', '{}');
 insert into public.profiles values ('00000000-0000-0000-0000-000000000003', 'Test', 'Customer');
 SQL
-  cat docs/m2-new-project-setup.sql supabase/drafts/M5-migration-0001-overview-draft.sql supabase/drafts/M5-migration-0002-directory-draft.sql supabase/drafts/M5-migration-0003-audit-draft.sql supabase/drafts/M5-migration-0004-directory-export-draft.sql supabase/drafts/M5-migration-0005-support-draft.sql supabase/drafts/M5-migration-0006-monitoring-draft.sql supabase/drafts/M5-migration-0007-overview-report-draft.sql supabase/drafts/M5-migration-0008-moderation-draft.sql supabase/drafts/M5-migration-0009-support-conversations-draft.sql supabase/drafts/M5-migration-0010-product-metrics-draft.sql
+  cat docs/m2-new-project-setup.sql supabase/drafts/M5-migration-0001-overview-draft.sql supabase/drafts/M5-migration-0002-directory-draft.sql supabase/drafts/M5-migration-0003-audit-draft.sql supabase/drafts/M5-migration-0004-directory-export-draft.sql supabase/drafts/M5-migration-0005-support-draft.sql supabase/drafts/M5-migration-0006-monitoring-draft.sql supabase/drafts/M5-migration-0007-overview-report-draft.sql supabase/drafts/M5-migration-0008-moderation-draft.sql supabase/drafts/M5-migration-0009-support-conversations-draft.sql supabase/drafts/M5-migration-0010-product-metrics-draft.sql supabase/drafts/M5-migration-0011-support-assignee-delete-draft.sql supabase/drafts/M5-migration-0012-audit-and-calendar-draft.sql supabase/drafts/M5-migration-0013-expired-suspension-recovery-draft.sql
   cat <<'SQL'
 insert into public.subscriptions (user_id, plan, status, billing_cycle, started_at, renews_at)
 values ('00000000-0000-0000-0000-000000000003', 'guardian', 'active', 'monthly', now() - interval '1 day', now() + interval '1 day');
@@ -87,7 +87,11 @@ do $$ begin
     or public.m5_signup_count(7) is distinct from 3 then
     raise exception 'Unexpected directory or subscription summary';
   end if;
-  perform public.m5_read_audit_logs('', null, null, null, null, 1, false);
+  begin
+    perform public.m5_read_audit_logs('', null, null, null, null, 1, false);
+    raise exception 'Support full audit read succeeded';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.m5_read_audit_logs('', null, null, null, null, 1, true);
     raise exception 'Support audit export succeeded';
@@ -114,13 +118,13 @@ do $$ begin
     or (public.m5_operations_summary() ->> 'auditEventsToday')::integer is distinct from 2 then
     raise exception 'Operations summary did not reflect audit and resolution';
   end if;
-  if (select count(*) from public.m5_read_audit_logs('SUP-TEST', 'support', 'TICKET_RESOLVED', null, null, 1, false)) <> 1 then
-    raise exception 'Ticket resolution was not audited exactly once';
-  end if;
 end $$;
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
 do $$ begin
+  if (select count(*) from public.m5_read_audit_logs('SUP-TEST', 'support', 'TICKET_RESOLVED', null, null, 1, false)) <> 1 then
+    raise exception 'Ticket resolution was not audited exactly once';
+  end if;
   if has_table_privilege(current_user, 'public.audit_logs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
     raise exception 'Authenticated role has direct audit privileges';
   end if;
@@ -175,9 +179,9 @@ do $$ begin
   if (select count(*) from public.m5_user_directory('synthetic-', null, null, 40)) <> 51 then
     raise exception 'Directory paging failed at 3,000 synthetic accounts';
   end if;
-  if (public.m5_signup_report(90) ->> 'signupCount')::integer is distinct from 3003
-    or (select sum((bucket ->> 'count')::integer) from jsonb_array_elements(public.m5_signup_report(90) -> 'buckets') as bucket) <> 3003
-    or (select sum(value::integer) from jsonb_each_text(public.m5_signup_report(90) -> 'statuses')) <> 3003 then
+  if (public.m5_signup_report(90) ->> 'signupCount')::integer is distinct from public.m5_signup_count(90)
+    or (select sum((bucket ->> 'count')::integer) from jsonb_array_elements(public.m5_signup_report(90) -> 'buckets') as bucket) <> public.m5_signup_count(90)
+    or (select sum(value::integer) from jsonb_each_text(public.m5_signup_report(90) -> 'statuses')) <> public.m5_signup_count(90) then
     raise exception 'Signup chart, status and total did not reconcile';
   end if;
   if public.m5_export_overview(30) -> 'subscriptions' ->> 'guardian' is null then
@@ -292,6 +296,61 @@ do $$ begin
     '00000000-0000-0000-0000-000000000003','reactivate','Expired') <> 'conflict' then
     raise exception 'Reactivation granted invalid access';
   end if;
+end $$;
+  do $$ begin
+    begin
+      perform public.m5_recover_expired_suspension('00000000-0000-0000-0000-000000000001',
+        '00000000-0000-0000-0000-000000000003','Forbidden service role');
+      raise exception 'Service role accessed steward recovery';
+    exception when insufficient_privilege then null;
+    end;
+  end $$;
+reset role;
+do $$
+declare
+  admin uuid := '00000000-0000-0000-0000-000000000001';
+  target uuid := '00000000-0000-0000-0000-000000000003';
+  before_row public.subscriptions%rowtype;
+  after_row public.subscriptions%rowtype;
+begin
+  select * into before_row from public.subscriptions where user_id = target;
+  alter table public.audit_logs add constraint local_test_block_recovery
+    check (action <> 'EXPIRED_SUSPENSION_RECOVERED') not valid;
+  begin
+    perform public.m5_recover_expired_suspension(admin,target,'Force audit rollback');
+    raise exception 'Recovery succeeded after audit insert failed';
+  exception when check_violation then null;
+  end;
+  if not exists (select 1 from public.subscriptions where user_id = target and status = 'suspended')
+    or not exists(select 1 from public.m5_subscription_suspensions where user_id = target)
+  then raise exception 'Recovery rollback failed'; end if;
+  alter table public.audit_logs drop constraint local_test_block_recovery;
+  perform public.m5_recover_expired_suspension(admin,target,'Approved local recovery');
+  select * into after_row from public.subscriptions where user_id = target;
+  if after_row.status <> 'cancelled' or after_row.renews_at is distinct from before_row.renews_at
+     or after_row.started_at is distinct from before_row.started_at or after_row.renews_at > now()
+     or exists(select 1 from public.m5_subscription_suspensions where user_id = target)
+     or not exists(select 1 from public.audit_logs where action = 'EXPIRED_SUSPENSION_RECOVERED' and admin_id = admin and target_user_id = target)
+  then raise exception 'Recovery changed entitlement or lacked audit'; end if;
+end $$;
+
+insert into auth.users(id) values ('00000000-0000-0000-0000-000000000090');
+update public.support_tickets set assigned_to='00000000-0000-0000-0000-000000000090' where ticket_number='SUP-TEST';
+delete from auth.users where id='00000000-0000-0000-0000-000000000090';
+do $$ begin
+  if not exists(select 1 from public.support_tickets where ticket_number='SUP-TEST' and assigned_to is null)
+  then raise exception 'Deleting an assignee did not keep the ticket'; end if;
+end $$;
+
+insert into public.audit_logs(admin_email,admin_role,action,target_identifier,details,created_at)
+values ('admin@example.test','admin','LOCAL_CALENDAR_TEST','before','test','2026-12-08 18:29:59+00'),
+       ('admin@example.test','admin','LOCAL_CALENDAR_TEST','after','test','2026-12-08 18:30:00+00');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+do $$ begin
+  if (select array_agg(target_identifier) from public.m5_read_audit_logs('',null,
+    'LOCAL_CALENDAR_TEST','2026-12-09','2026-12-09',1,false)) is distinct from array['after']
+  then raise exception 'Colombo audit midnight boundary was incorrect'; end if;
 end $$;
 reset role;
 select 'M5 PostgreSQL checks passed' as result;

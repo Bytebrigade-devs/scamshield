@@ -23,6 +23,10 @@ export function canSuspendAccount(role: AdminRole): boolean {
 
 export const canReactivateAccount = canSuspendAccount;
 
+export function canReadAuditLogs(role: AdminRole): boolean {
+  return role === "admin";
+}
+
 export function canViewRevenue(role: AdminRole): boolean {
   return role === "admin" || role === "support";
 }

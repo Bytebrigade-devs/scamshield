@@ -184,7 +184,7 @@ export default function AdminOverviewPage() {
               : "120"}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {useBackend ? `Accounts created in the last ${days} days` : "Synthetic total for the period"}
+            {useBackend ? `All registered accounts created in the last ${days} Sri Lanka calendar days` : "Synthetic total for the period"}
           </div>
         </div>
 

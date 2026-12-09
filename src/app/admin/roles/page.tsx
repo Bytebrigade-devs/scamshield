@@ -5,6 +5,7 @@ import { ShieldCheck, Lock, CheckCircle2, XCircle, AlertOctagon } from "lucide-r
 
 export default function AdminRolesPage() {
   const capabilities = [
+    { name: "Read and export audit logs", support: "Not allowed", super: "Allowed" },
     { name: "View signups, plans and status", support: "Allowed", super: "Allowed" },
     { name: "View usage and category charts (counts only)", support: "Allowed", super: "Allowed" },
     { name: "Search and open user records", support: "Allowed", super: "Allowed" },

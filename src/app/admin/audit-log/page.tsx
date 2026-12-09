@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Download, Search, ChevronDown, Lock } from "lucide-react";
+import { canReadAuditLogs } from "@/lib/admin/rbac";
 import { useAdmin } from "@/lib/admin-store";
 import { adminBackendMode, adminPageMessage, useAdminPage } from "@/lib/admin/use-admin-page";
 import { downloadAdminCsv } from "@/lib/admin/download-admin-csv";
@@ -15,25 +16,29 @@ const backendActions = [
   ["TICKET_REPLIED", "Replied to ticket"],
   ["ACCOUNT_SUSPENDED", "Suspended account"],
   ["ACCOUNT_REACTIVATED", "Reactivated account"],
+  ["EXPIRED_SUSPENSION_RECOVERED", "Closed expired suspension"],
 ];
 
-const utcWindows: Record<string, number> = { "Today (UTC)": 1, "Last 7 UTC days": 7, "Last 30 UTC days": 30 };
+const colomboDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const calendarWindows: Record<string, number> = { "Today (Sri Lanka)": 1, "Last 7 Sri Lanka days": 7, "Last 30 Sri Lanka days": 30 };
 
 export default function AdminAuditLogPage() {
-  const { auditLogs, exportCsvData } = useAdmin();
+  const { auditLogs, exportCsvData, currentRole } = useAdmin();
   const [searchTerm, setSearchTerm] = useState("");
   const [actionFilter, setActionFilter] = useState("All");
   const [adminFilter, setAdminFilter] = useState("All");
   const [resultFilter, setResultFilter] = useState("All");
-  const [timeRange, setTimeRange] = useState(adminBackendMode ? "Last 7 UTC days" : "Last 7 days");
+  const [timeRange, setTimeRange] = useState(adminBackendMode ? "Last 7 Sri Lanka days" : "Last 7 days");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const params = new URLSearchParams({ search: searchTerm });
   if (adminBackendMode) {
-    const today = new Date();
-    const days = utcWindows[timeRange];
+    const today = new Date(`${colomboDate.format(new Date())}T00:00:00Z`);
+    const days = calendarWindows[timeRange];
     const from = new Date(today);
     from.setUTCDate(today.getUTCDate() - days + 1);
     params.set("from", from.toISOString().slice(0, 10));
@@ -42,7 +47,8 @@ export default function AdminAuditLogPage() {
     if (adminFilter !== "All") params.set("role", adminFilter === "Super admin" ? "admin" : "support");
   }
   const exportPath = `/api/admin/audit-logs?${params}`;
-  const audit = useAdminPage<AuditRow>(`${exportPath}&page=${page}`, "entries", revision);
+  const allowed = !adminBackendMode || canReadAuditLogs(currentRole);
+  const audit = useAdminPage<AuditRow>(allowed ? `${exportPath}&page=${page}` : "", "entries", revision);
 
   async function exportLogs() {
     if (!adminBackendMode) {
@@ -81,6 +87,8 @@ export default function AdminAuditLogPage() {
     return matchesSearch && matchesAction && matchesAdmin && matchesResult;
   });
 
+  if (!allowed) return <p role="status">Administrator access is required to read the audit log.</p>;
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -99,7 +107,7 @@ export default function AdminAuditLogPage() {
               onChange={(e) => { setTimeRange(e.target.value); setPage(1); }}
               className="appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-9 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:border-teal-600 shadow-sm"
             >
-              {adminBackendMode ? Object.keys(utcWindows).map((label) => <option key={label}>{label}</option>) : <>
+              {adminBackendMode ? Object.keys(calendarWindows).map((label) => <option key={label}>{label}</option>) : <>
                 <option>Last 24 hours</option>
                 <option>Last 7 days</option>
                 <option>Last 30 days</option>

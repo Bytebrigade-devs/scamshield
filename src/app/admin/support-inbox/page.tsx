@@ -17,7 +17,6 @@ export default function AdminSupportInboxPage() {
   const [selectedTicketId, setSelectedTicketId] = useState<string>("tkt-003");
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
-  const [priorityFilter, setPriorityFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("Open");
   const [replyText, setReplyText] = useState("");
 
@@ -28,7 +27,6 @@ export default function AdminSupportInboxPage() {
   const params = new URLSearchParams({ search: searchTerm, page: String(page) });
   if (statusFilter !== "All") params.set("status", statusFilter);
   if (categoryFilter !== "All") params.set("category", categoryFilter);
-  if (priorityFilter !== "All") params.set("priority", priorityFilter);
   const inbox = useAdminPage<TicketRow>(`/api/admin/tickets?${params}`, "tickets", revision);
   const backendTickets = inbox.state === "ready" ? inbox.rows.map((ticket) => {
     const openedDate = new Date(ticket.createdAt).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo" });
@@ -44,7 +42,6 @@ export default function AdminSupportInboxPage() {
       t.user.toLowerCase().includes(searchTerm.toLowerCase()) ||
       t.email.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCat = categoryFilter === "All" || t.category === categoryFilter;
-    const matchesPriority = priorityFilter === "All" || t.priority === priorityFilter;
     const matchesStatus =
       statusFilter === "All"
         ? true
@@ -52,7 +49,7 @@ export default function AdminSupportInboxPage() {
         ? t.status !== "Resolved"
         : t.status === "Resolved";
 
-    return matchesSearch && matchesCat && matchesPriority && matchesStatus;
+    return matchesSearch && matchesCat && matchesStatus;
   });
 
   const selectedTicket =
@@ -227,19 +224,6 @@ export default function AdminSupportInboxPage() {
             <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          <div className="relative w-full sm:w-40">
-            <select
-              value={priorityFilter}
-              onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
-              className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
-            >
-              <option value="All">Priority: All</option>
-              <option value="High">Priority: High</option>
-              <option value={adminBackendMode ? "Medium" : "Normal"}>Priority: {adminBackendMode ? "Medium" : "Normal"}</option>
-              <option value="Low">Priority: Low</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
         </div>
 
         <div className="text-xs text-slate-500 font-medium self-end sm:self-auto">

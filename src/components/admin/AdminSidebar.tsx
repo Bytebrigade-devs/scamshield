@@ -16,6 +16,7 @@ import {
 
   KeyRound,
 } from "lucide-react";
+import { canReadAuditLogs } from "@/lib/admin/rbac";
 import { useAdmin } from "@/lib/admin-store";
 import { AdminRole } from "@/lib/types/admin";
 
@@ -28,7 +29,8 @@ export default function AdminSidebar() {
     { name: "Users", href: "/admin/users", icon: Users },
     { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
     { name: "Support inbox", href: "/admin/support-inbox", icon: Mail },
-    { name: "Audit log", href: "/admin/audit-log", icon: FileText },
+    ...(process.env.NEXT_PUBLIC_M5_MODE !== "backend" || canReadAuditLogs(currentRole)
+      ? [{ name: "Audit log", href: "/admin/audit-log", icon: FileText }] : []),
     { name: "Safety score", href: "/admin/safety-scores", icon: Shield },
     { name: "Monitoring", href: "/admin/monitoring", icon: Activity },
   ];
