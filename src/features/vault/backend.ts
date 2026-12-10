@@ -1,7 +1,7 @@
 "use client";
 
 import { getSupabase } from "@/lib/supabase";
-import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from "./crypto";
+import { createVaultKey, decryptVaultPayload, encryptVaultPayload, unlockVaultKey, type EncryptedVaultPayload } from "./crypto";
 
 type CipherRow = {
   id: string;
@@ -37,6 +37,39 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 /** Encrypted item repository. Caller must hold the unlocked key only in memory. */
 export const vaultBackend = {
+  async inspect(): Promise<{ salt: string | null; itemCount: number }> {
+    const { items } = await request<{ items: CipherRow[] }>("/api/vault/items");
+    if (!items.length) return { salt: null, itemCount: 0 };
+    const salts = new Set(items.map((item) => item.vault_salt));
+    if (salts.size !== 1) throw new Error("Vault records use different encryption settings. Please contact support.");
+    return { salt: items[0].vault_salt, itemCount: items.length };
+  },
+
+  async unlock<T>(passphrase: string): Promise<{ key: CryptoKey; salt: string; records: Array<{ id: string; value: T }> }> {
+    const { items } = await request<{ items: CipherRow[] }>("/api/vault/items");
+    if (!items.length) throw new Error("This vault has no saved items yet. Set up a new vault first.");
+    const salts = new Set(items.map((item) => item.vault_salt));
+    if (salts.size !== 1) throw new Error("Vault records use different encryption settings. Please contact support.");
+    const salt = items[0].vault_salt;
+    const key = await unlockVaultKey(passphrase, salt);
+    const records = await Promise.all(items.map(async (item) => ({
+      id: item.id,
+      value: await decryptVaultPayload<T>(key, {
+        ciphertext: item.ciphertext,
+        nonce: item.nonce,
+        salt: item.vault_salt,
+        kdf: item.kdf,
+        iterations: item.kdf_iterations,
+        keyVersion: item.key_version,
+      }),
+    })));
+    return { key, salt, records };
+  },
+
+  async setup(passphrase: string) {
+    return createVaultKey(passphrase);
+  },
+
   async list<T>(key: CryptoKey): Promise<Array<{ id: string; value: T; createdAt: string; updatedAt: string }>> {
     const { items } = await request<{ items: CipherRow[] }>("/api/vault/items");
     return Promise.all(items.map(async (item) => ({
@@ -54,8 +87,7 @@ export const vaultBackend = {
     })));
   },
 
-  async create<T>(key: CryptoKey, salt: string, value: T): Promise<string> {
-    const id = crypto.randomUUID();
+  async create<T>(key: CryptoKey, salt: string, value: T, id = crypto.randomUUID()): Promise<string> {
     const encrypted = await encryptVaultPayload(key, value, salt);
     await request("/api/vault/items", { method: "POST", body: JSON.stringify({ id, ...encrypted }) });
     return id;
