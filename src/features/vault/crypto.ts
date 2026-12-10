@@ -44,6 +44,12 @@ function fromBase64(value: string): Uint8Array {
   return new Uint8Array(output);
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 function requireCrypto(): Crypto {
   if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues) {
     throw new Error("Secure encryption requires a modern browser with Web Crypto support.");
@@ -58,7 +64,7 @@ async function deriveKey(passphrase: string, salt: Uint8Array, iterations: numbe
   const crypto = requireCrypto();
   const material = await crypto.subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
+    { name: "PBKDF2", hash: "SHA-256", salt: toArrayBuffer(salt), iterations },
     material,
     { name: "AES-GCM", length: 256 },
     false,
@@ -98,9 +104,9 @@ export async function decryptVaultPayload<T>(key: CryptoKey, payload: EncryptedV
     throw new Error("This vault encryption version is not supported.");
   }
   const cleartext = await requireCrypto().subtle.decrypt(
-    { name: "AES-GCM", iv: fromBase64(payload.nonce) },
+    { name: "AES-GCM", iv: toArrayBuffer(fromBase64(payload.nonce)) },
     key,
-    fromBase64(payload.ciphertext),
+    toArrayBuffer(fromBase64(payload.ciphertext)),
   );
   const bytes = new Uint8Array(cleartext);
   try {
