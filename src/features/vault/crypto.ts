@@ -87,8 +87,12 @@ export async function encryptVaultPayload(key: CryptoKey, value: unknown, salt: 
   const crypto = requireCrypto();
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const cleartext = encoder.encode(JSON.stringify(value));
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cleartext);
-  cleartext.fill(0);
+  let encrypted: ArrayBuffer;
+  try {
+    encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cleartext);
+  } finally {
+    cleartext.fill(0);
+  }
   return {
     ciphertext: toBase64(new Uint8Array(encrypted)),
     nonce: toBase64(nonce),

@@ -1,62 +1,218 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { createDemoData, removeFolder, type Login, type SecureNote, type Folder, type Activity } from "./model";
+import { getSupabase } from "@/lib/supabase";
+import { vaultBackend } from "./backend";
+import { removeFolder, unfiled, type Login, type SecureNote, type Folder, type Activity } from "./model";
 
-type VaultContext = { logins: Login[]; notes: SecureNote[]; folders: Folder[]; activity: Activity[]; locked: boolean; generatedDraft: string; setGeneratedDraft: (value: string) => void; lock: () => void; unlock: () => void; saveLogin: (login: Login) => void; saveNote: (note: SecureNote) => void; deleteItems: (ids: string[]) => void; moveItems: (ids: string[], folderId: string) => void; saveFolder: (folder: Folder) => void; deleteFolder: (id: string) => void; toggleFavorite: (id: string) => void; copy: (value: string, label: string) => Promise<boolean>; toast: string; notify: (message: string) => void; folderName: (id: string) => string };
+type BackendStatus = "checking" | "signed-out" | "setup" | "locked" | "unlocked" | "unavailable";
+type VaultData = { logins: Login[]; notes: SecureNote[]; folders: Folder[]; activity: Activity[] };
+type StoredItem = { kind: "login"; value: Login } | { kind: "note"; value: SecureNote } | { kind: "folder"; value: Folder };
+const emptyData = (): VaultData => ({ logins: [], notes: [], folders: [{ id: unfiled, name: "Unfiled" }], activity: [] });
+
+type VaultContext = VaultData & {
+  locked: boolean; backendStatus: BackendStatus; backendError: string; generatedDraft: string;
+  setGeneratedDraft: (value: string) => void; lock: () => void; setupVault: (passphrase: string) => Promise<void>;
+  unlock: (passphrase: string) => Promise<void>; saveLogin: (login: Login) => Promise<void>; saveNote: (note: SecureNote) => Promise<void>;
+  deleteItems: (ids: string[]) => Promise<void>; moveItems: (ids: string[], folderId: string) => Promise<void>;
+  saveFolder: (folder: Folder) => Promise<void>; deleteFolder: (id: string) => Promise<void>;
+  toggleFavorite: (id: string) => Promise<void>; copy: (value: string, label: string) => Promise<boolean>;
+  toast: string; notify: (message: string) => void; folderName: (id: string) => string;
+};
 const Context = createContext<VaultContext | null>(null);
+
 export function VaultProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [data, setData] = useState(createDemoData);
-  const [locked, setLocked] = useState(false);
+  const [data, setData] = useState<VaultData>(emptyData);
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
+  const [backendError, setBackendError] = useState("");
   const [toast, setToast] = useState("");
   const [generatedDraft, setGeneratedDraft] = useState("");
+  const keyRef = useRef<CryptoKey | null>(null);
+  const saltRef = useRef<string | null>(null);
+  const hasPersistedItems = useRef(false);
+  const persistedIds = useRef(new Set<string>());
+  const copiedValue = useRef<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  function notify(message: string) { setToast(message); }
-  function record(action: string, category: Activity["category"], description = "Frontend demo action") {
-    setData(old => ({ ...old, activity: [{ id: crypto.randomUUID(), action, description, category, at: new Date().toISOString() }, ...old.activity] }));
-  }
-  const clearAndLock = useCallback(() => {
-    setLocked(true);
-    setData({ logins: [], notes: [], folders: [], activity: [] });
-    setGeneratedDraft("");
-    setToast("");
+  const locked = backendStatus !== "unlocked";
+  const notify = useCallback((message: string) => setToast(message), []);
+
+  const clearCopiedValue = useCallback(async () => {
+    const value = copiedValue.current;
+    copiedValue.current = null;
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = null;
-    router.replace("/vault/locked");
-  }, [router]);
-  function unlock() { setData(createDemoData()); setLocked(false); router.replace("/vault"); }
+    if (!value || typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      if (await navigator.clipboard.readText() === value) await navigator.clipboard.writeText("");
+    } catch { /* Clipboard cleanup is best effort. */ }
+  }, []);
+
+  const clearVault = useCallback(() => {
+    keyRef.current = null;
+    saltRef.current = null;
+    persistedIds.current.clear();
+    setData(emptyData());
+    setGeneratedDraft("");
+    void clearCopiedValue();
+  }, [clearCopiedValue]);
+
+  const loadState = useCallback(async () => {
+    try {
+      const { itemCount } = await vaultBackend.inspect();
+      clearVault();
+      hasPersistedItems.current = itemCount > 0;
+      setBackendError("");
+      setBackendStatus(itemCount ? "locked" : "setup");
+    } catch (error) {
+      clearVault();
+      hasPersistedItems.current = false;
+      const message = error instanceof Error ? error.message : "Vault service is unavailable.";
+      setBackendError(message);
+      setBackendStatus(message.includes("Sign in") ? "signed-out" : "unavailable");
+    }
+  }, [clearVault]);
+
   useEffect(() => {
-    if (locked) return;
+    let mounted = true;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const supabase = getSupabase();
+      supabase.auth.getSession().then(({ data: sessionData, error }) => {
+        if (!mounted) return;
+        if (error || !sessionData.session) {
+          clearVault();
+          hasPersistedItems.current = false;
+          setBackendStatus("signed-out");
+          return;
+        }
+        void loadState();
+      }).catch(() => {
+        if (mounted) { setBackendError("Account sign-in could not be checked."); setBackendStatus("signed-out"); }
+      });
+      const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!mounted) return;
+        if (!session) { clearVault(); hasPersistedItems.current = false; setBackendStatus("signed-out"); }
+        else if (event === "SIGNED_IN") setTimeout(() => { if (mounted) void loadState(); }, 0);
+      });
+      unsubscribe = () => subscription.subscription.unsubscribe();
+    } catch (error) {
+      setBackendError(error instanceof Error ? error.message : "Supabase is not configured.");
+      setBackendStatus("unavailable");
+    }
+    return () => { mounted = false; unsubscribe?.(); };
+  }, [clearVault, loadState]);
+
+  const record = useCallback((action: string, category: Activity["category"], description = "") => {
+    setData(old => ({ ...old, activity: [{ id: crypto.randomUUID(), action, description, category, at: new Date().toISOString() }, ...old.activity] }));
+  }, []);
+
+  const persist = useCallback(async <T,>(kind: StoredItem["kind"], value: T, id: string) => {
+    if (!keyRef.current || !saltRef.current || backendStatus !== "unlocked") throw new Error("Unlock your vault before saving.");
+    const stored = { kind, value } as StoredItem;
+    if (persistedIds.current.has(id)) await vaultBackend.update(keyRef.current, saltRef.current, id, stored);
+    else { await vaultBackend.create(keyRef.current, saltRef.current, stored, id); persistedIds.current.add(id); }
+    hasPersistedItems.current = true;
+  }, [backendStatus]);
+
+  const lock = useCallback(() => {
+    const nextStatus = hasPersistedItems.current ? "locked" : "setup";
+    clearVault();
+    setBackendStatus(nextStatus);
+    setToast("");
+    router.replace("/vault/locked");
+  }, [clearVault, router]);
+
+  const setupVault = useCallback(async (passphrase: string) => {
+    try {
+      const inspected = await vaultBackend.inspect();
+      if (inspected.itemCount) { setBackendStatus("locked"); throw new Error("A vault already exists. Unlock it instead."); }
+      const { key, salt } = await vaultBackend.setup(passphrase);
+      keyRef.current = key;
+      saltRef.current = salt;
+      hasPersistedItems.current = false;
+      persistedIds.current.clear();
+      setData(emptyData());
+      setBackendError("");
+      setBackendStatus("unlocked");
+      router.replace("/vault");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Vault setup failed.";
+      setBackendError(message);
+      throw error;
+    }
+  }, [router]);
+
+  const unlock = useCallback(async (passphrase: string) => {
+    try {
+      const result = await vaultBackend.unlock<StoredItem>(passphrase);
+      const next = emptyData();
+      for (const row of result.records) {
+        persistedIds.current.add(row.id);
+        if (row.value?.kind === "login") next.logins.push({ ...row.value.value, id: row.id });
+        else if (row.value?.kind === "note") next.notes.push({ ...row.value.value, id: row.id });
+        else if (row.value?.kind === "folder") next.folders.push({ ...row.value.value, id: row.id });
+        else throw new Error("A saved vault item has an unsupported format.");
+      }
+      keyRef.current = result.key;
+      saltRef.current = result.salt;
+      hasPersistedItems.current = result.records.length > 0;
+      setData(next);
+      setBackendError("");
+      setBackendStatus("unlocked");
+      router.replace("/vault");
+    } catch {
+      clearVault();
+      setBackendError("The passphrase was incorrect or the vault data could not be opened.");
+      setBackendStatus("locked");
+      throw new Error("The passphrase was incorrect or the vault data could not be opened.");
+    }
+  }, [clearVault, router]);
+
+  useEffect(() => {
+    if (backendStatus !== "unlocked") return;
     let timeout: ReturnType<typeof setTimeout>;
-    const reset = () => { clearTimeout(timeout); timeout = setTimeout(clearAndLock, 5 * 60 * 1000); };
+    const reset = () => { clearTimeout(timeout); timeout = setTimeout(lock, 5 * 60 * 1000); };
     reset(); const events = ["pointerdown", "keydown", "scroll"] as const;
     events.forEach(event => window.addEventListener(event, reset, { passive: true }));
     return () => { clearTimeout(timeout); events.forEach(event => window.removeEventListener(event, reset)); };
-  }, [locked, clearAndLock]);
+  }, [backendStatus, lock]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(""), 5000); return () => clearTimeout(id); }, [toast]);
-  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  useEffect(() => () => { void clearCopiedValue(); }, [clearCopiedValue]);
+
   const value: VaultContext = {
-    ...data, locked, lock: clearAndLock, unlock, toast, notify, generatedDraft, setGeneratedDraft,
+    ...data, locked, backendStatus, backendError, lock, setupVault, unlock, toast, notify, generatedDraft, setGeneratedDraft,
     folderName: id => data.folders.find(folder => folder.id === id)?.name ?? "Unfiled",
-    saveLogin(login) { setData(old => ({ ...old, logins: old.logins.some(item => item.id === login.id) ? old.logins.map(item => item.id === login.id ? login : item) : [login, ...old.logins] })); record("Login saved", "login"); },
-    saveNote(note) { setData(old => ({ ...old, notes: old.notes.some(item => item.id === note.id) ? old.notes.map(item => item.id === note.id ? note : item) : [note, ...old.notes] })); record("Secure note saved", "note"); },
-    deleteItems(ids) { setData(old => ({ ...old, logins: old.logins.filter(item => !ids.includes(item.id)), notes: old.notes.filter(item => !ids.includes(item.id)) })); record(`${ids.length} ${ids.length === 1 ? "item" : "items"} deleted`, "login"); },
-    moveItems(ids, folderId) { setData(old => ({ ...old, logins: old.logins.map(item => ids.includes(item.id) ? { ...item, folderId } : item), notes: old.notes.map(item => ids.includes(item.id) ? { ...item, folderId } : item) })); record(`${ids.length} ${ids.length === 1 ? "item" : "items"} moved`, "folder"); },
-    saveFolder(folder) { setData(old => ({ ...old, folders: old.folders.some(item => item.id === folder.id) ? old.folders.map(item => item.id === folder.id ? folder : item) : [...old.folders, folder] })); record("Folder saved", "folder"); },
-    deleteFolder(id) { setData(old => ({ ...old, folders: old.folders.filter(folder => folder.id !== id), logins: removeFolder(old.logins, id), notes: removeFolder(old.notes, id) })); record("Folder deleted", "folder", "Items moved to Unfiled"); },
-    toggleFavorite(id) { setData(old => ({ ...old, logins: old.logins.map(item => item.id === id ? { ...item, favorite: !item.favorite } : item) })); },
+    async saveLogin(login) { await persist("login", login, login.id); setData(old => ({ ...old, logins: old.logins.some(item => item.id === login.id) ? old.logins.map(item => item.id === login.id ? login : item) : [login, ...old.logins] })); record("Login saved", "login"); },
+    async saveNote(note) { await persist("note", note, note.id); setData(old => ({ ...old, notes: old.notes.some(item => item.id === note.id) ? old.notes.map(item => item.id === note.id ? note : item) : [note, ...old.notes] })); record("Secure note saved", "note"); },
+    async deleteItems(ids) { await Promise.all(ids.filter(id => persistedIds.current.has(id)).map(id => vaultBackend.remove(id))); ids.forEach(id => persistedIds.current.delete(id)); hasPersistedItems.current = persistedIds.current.size > 0; setData(old => ({ ...old, logins: old.logins.filter(item => !ids.includes(item.id)), notes: old.notes.filter(item => !ids.includes(item.id)) })); record(`${ids.length} ${ids.length === 1 ? "item" : "items"} deleted`, "login"); },
+    async moveItems(ids, folderId) {
+      const logins = data.logins.filter(item => ids.includes(item.id)).map(item => ({ ...item, folderId }));
+      const notes = data.notes.filter(item => ids.includes(item.id)).map(item => ({ ...item, folderId }));
+      await Promise.all([...logins.map(item => persist("login", item, item.id)), ...notes.map(item => persist("note", item, item.id))]);
+      setData(old => ({ ...old, logins: old.logins.map(item => ids.includes(item.id) ? { ...item, folderId } : item), notes: old.notes.map(item => ids.includes(item.id) ? { ...item, folderId } : item) }));
+      record(`${ids.length} ${ids.length === 1 ? "item" : "items"} moved`, "folder");
+    },
+    async saveFolder(folder) { if (folder.id !== unfiled) await persist("folder", folder, folder.id); setData(old => ({ ...old, folders: old.folders.some(item => item.id === folder.id) ? old.folders.map(item => item.id === folder.id ? folder : item) : [...old.folders, folder] })); record("Folder saved", "folder"); },
+    async deleteFolder(id) {
+      const movedLogins = data.logins.filter(item => item.folderId === id).map(item => ({ ...item, folderId: unfiled }));
+      const movedNotes = data.notes.filter(item => item.folderId === id).map(item => ({ ...item, folderId: unfiled }));
+      await Promise.all([...movedLogins.map(item => persist("login", item, item.id)), ...movedNotes.map(item => persist("note", item, item.id))]);
+      const logins = removeFolder(data.logins, id); const notes = removeFolder(data.notes, id);
+      if (persistedIds.current.has(id)) { await vaultBackend.remove(id); persistedIds.current.delete(id); }
+      hasPersistedItems.current = persistedIds.current.size > 0;
+      setData(old => ({ ...old, folders: old.folders.filter(folder => folder.id !== id), logins, notes })); record("Folder deleted", "folder", "Items moved to Unfiled");
+    },
+    async toggleFavorite(id) { const login = data.logins.find(item => item.id === id); if (!login) return; const updated = { ...login, favorite: !login.favorite }; await persist("login", updated, id); setData(old => ({ ...old, logins: old.logins.map(item => item.id === id ? updated : item) })); },
     async copy(value, label) {
       try {
-        await navigator.clipboard.writeText(value); record(`${label} copied`, "copy", "Clipboard clearing is best effort");
+        await navigator.clipboard.writeText(value); record(`${label} copied`, "copy", "");
         if (copyTimer.current) clearTimeout(copyTimer.current);
-        copyTimer.current = setTimeout(async () => {
-          // Never blindly overwrite clipboard contents the user copied elsewhere.
-          try { if (await navigator.clipboard.readText() === value) await navigator.clipboard.writeText(""); } catch { /* Browser permission can prevent cleanup. No guarantee is made. */ }
-        }, 30000);
+        copiedValue.current = value;
+        copyTimer.current = setTimeout(() => { void clearCopiedValue(); }, 30000);
         return true;
       } catch { notify("Clipboard access was denied. You can reveal and select the value instead."); return false; }
-    }
+    },
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -10,8 +10,8 @@ Use validated Node 24.19.0 (pinned in `.nvmrc`) and pnpm 11.25.0. The declared e
 
 | PDF frame | Route / interaction |
 |---|---|
-| 01 All items | `/vault`: actual sample counts, search, folder/health filters, sort, pagination, selection |
-| 02 Login details | `/vault/login/google` (or another entry ID) |
+| 01 All items | `/vault`: saved-item counts, search, folder/health filters, sort, pagination, selection |
+| 02 Login details | `/vault/login/:id` for a saved login |
 | 03 Add login | `/vault/new` |
 | 04 Password generator | `/vault/generator`, Generate password |
 | 05 Password health | `/vault/health` |
@@ -26,7 +26,7 @@ Use validated Node 24.19.0 (pinned in `.nvmrc`) and pnpm 11.25.0. The declared e
 | 14 Mobile details | Login details at a narrow viewport |
 | 15 Mobile add login | Add form at a narrow viewport |
 | 16 Mobile health | Health page at a narrow viewport |
-| 17 Empty/loading/error/validation | `/vault/states`; real empty search and form validation also implemented |
+| 17 Empty/loading/error/validation | `/vault/states`; real access/loading/error, empty and form-validation states |
 | 18 Secure note revealed | Reveal note in `/vault/notes` |
 | 19 Delete login | Delete login in details |
 | 20 Delete selected | Select rows, Delete selected |
@@ -49,13 +49,13 @@ These IDs refer to the interim report's Module 3 FR01–FR08. A working demo int
 
 | Requirement | Route / interaction | Implemented and deferred work |
 | --- | --- | --- |
-| FR01 — login CRUD, validation and delete confirmation | `/vault`, `/vault/new`, `/vault/login/:id`, `/vault/login/:id/edit` | In-memory CRUD, field validation and confirmation implemented. Authenticated encrypted persistence deferred. |
-| FR02 — search/filter and interface states | `/vault` filters; `/vault/states` | Search/filter and empty/validation states work. Loading and backend failure states are labelled visual previews. |
-| FR03 — masked-by-default reveal/hide/copy after access checks | Login details and secure-note reveal/copy actions | Mask/reveal/hide and clipboard permission handling implemented for fictional data. Server-side access checks and account re-verification deferred. |
-| FR04 — folders and bulk actions | `/vault/folders`, selected rows in `/vault` | Create/rename/delete folders and bulk move/delete implemented; deleting a folder preserves its items in Unfiled. |
+| FR01 — login CRUD, validation and delete confirmation | `/vault`, `/vault/new`, `/vault/login/:id`, `/vault/login/:id/edit` | Form validation and confirmation are implemented; item payloads are encrypted in the browser and sent through authenticated CRUD routes. Live persistence waits for the approved migration and project access. |
+| FR02 — search/filter and interface states | `/vault` filters; `/vault/states` | Search/filter and empty/validation states work. The access screen reports real sign-in, setup, locked and backend-unavailable states. |
+| FR03 — masked-by-default reveal/hide/copy after access checks | Login details and secure-note reveal/copy actions | Items are shown only after sign-in and vault-passphrase unlock. Clipboard permission handling is implemented; the shared auth and database setup still need team approval and live verification. |
+| FR04 — folders and bulk actions | `/vault/folders`, selected rows in `/vault` | Create/rename/delete folders and bulk move/delete update encrypted records; multi-item actions use separate requests and are not transactionally atomic. |
 | FR05 — password generation with secure randomness | `/vault/generator`, generator in add/edit form | Web Crypto rejection sampling and unbiased shuffle implemented; selected character groups are guaranteed. |
-| FR06 — strength, exact reuse and bundled top-10,000 list | `/vault/health`, list badges and form estimate | Exact reuse and preview strength implemented. Only a five-item synthetic common-password sample is bundled; the full list and production estimator remain outstanding. |
-| FR07 — encrypted secure notes and content-free activity | `/vault/notes`, `/vault/activity` | Demo notes and content-free activity implemented. Encryption, authenticated access and durable storage deferred. |
+| FR06 — strength, exact reuse and bundled top-10,000 list | `/vault/health`, list badges and form estimate | Local length and exact-reuse hints are implemented. A score, breached-password check, full common list and production estimator remain outstanding. |
+| FR07 — encrypted secure notes and content-free activity | `/vault/notes`, `/vault/activity` | Secure notes are encrypted with the other vault records. Activity contains action names and times only, stays in memory, and clears when the vault locks. |
 | FR08 — count summaries to M6 and entry counts to M5 | Health/count displays in `/vault` and `/vault/health` | Displays are local only; no M5/M6 service contract or publishing implemented. Future summaries contain counts, never passwords, note contents or keys. |
 
 ## Integration decision still required before merge
@@ -68,8 +68,10 @@ PR #22 and PR #12 introduce competing application foundations. The M2/M5 owners 
 - `src/app/vault/vault.css`: responsive component styles, using the tokens. Tailwind utilities handle composition and spacing.
 - `src/app/vault/layout.tsx`: persistent in-memory provider and shell.
 - `src/app/vault/[[...segments]]/page.tsx`: vault route family.
-- `src/features/vault/model.ts`: typed records, generator and preview health helpers.
-- `provider.tsx`: demo mutations, content-free activity and clipboard handling.
+- `src/features/vault/model.ts`: typed records, generator and local health hints.
+- `provider.tsx`: authenticated encrypted CRUD, in-memory unlocked state, content-free activity and clipboard handling.
+- `backend.ts` and `api-contract.ts`: paged API client, encryption adapter and explicit database field mapping.
+- `src/app/api/vault/items`: authenticated, owner-scoped ciphertext CRUD routes.
 - `login-list.tsx`, `login-form.tsx`, `screens.tsx`: login workflows.
 - `password-tools.tsx`: generator and health.
 - `supporting-screens.tsx`: notes, folders, activity and state previews.
@@ -85,21 +87,23 @@ Light is default. Shared dark tokens are implemented at `[data-theme="dark"]` on
 - Font loading uses one root `@font-face` declaration and the locally licensed font; it does not add per-module font loaders.
 - Dark rendering remains a preview awaiting the design steward's acceptance. Browser checks do not constitute design approval.
 
-- Sample score 82/100 is visibly labelled illustrative, not a calculation or probability.
-- Frontend success messages say session-only storage; they do not claim encryption has been implemented.
-- Locking clears the demo dataset and generated draft; continuing restores fictional samples. No fake account-password verification is used. This is a UI lock, not an authentication boundary.
-- Clipboard cleanup is best effort. After 30 seconds, the code attempts to read and clear only the unchanged copied value; permission failure is handled without a false guarantee. Locking/unmounting cancels pending cleanup.
+- A fixed sample score and sample common-password list have been removed. The health screen displays only local length and exact-reuse hints, and does not claim to calculate a score.
+- Entries are encrypted in the browser before API requests. The API cannot store them until the reviewed database migration is applied to the confirmed development project.
+- Locking clears decrypted entries, key material and the generated draft. Existing saved records require the vault passphrase again; an empty vault returns to setup.
+- Clipboard cleanup is best effort. After 30 seconds, or when the vault locks/unmounts, the code attempts to read and clear only the unchanged copied value; permission failure is handled without a false guarantee.
 - Website values are displayed as text; arbitrary protocols are rejected by forms. External destinations are not automatically opened.
 - Activity contains action labels/timestamps only, never passwords, note content or generated values.
-- Production backend failure states are visual previews in `/vault/states`; no network or persistence operation is faked as a tested backend.
+- `/vault/states` is a design preview only. The actual access screen reports real API errors; no fake network or save success is presented.
 
-## Backend handoff
+## Backend status
 
-Replace demo provider operations with a reviewed service interface. Authenticate and authorise on the server before each read, mutation, reveal or decryption. Derive ownership from the verified session and enforce RLS. Apply the report's reviewed encryption/key lifecycle before storing real secrets. Do not persist this demo's plaintext state in browser storage, databases, logs or analytics.
+Seeded vault accounts, notes, activity, score values and common-password examples have been removed. The vault starts empty and requires an M2 sign-in plus a separate vault passphrase. A PBKDF2-SHA-256 derived AES-256-GCM key encrypts record payloads in the browser; CRUD requests carry ciphertext only. The key stays in memory and is cleared on lock, inactivity or sign-out. Server routes verify the bearer session and derive the owner id; the user-bound Supabase client is designed to enforce row-level security when the table is installed.
 
-The generator uses Web Crypto with rejection sampling and a shuffle; selected character categories are guaranteed. Preview health is deliberately a simple local heuristic and small sample list. It is not the planned full common list, breach checking, an approved strength estimator or a meaningful M6 score. Production summaries need approved overlapping-count definitions, freshness, ownership and formula contracts. No OpenAI calls belong in the vault.
+The SQL remains a draft until the schema review and project-access blockers are resolved. The team still needs to confirm the authoritative Supabase project, provide Developer access, prove confirmation-email delivery, and decide whether vault access requires a paid entitlement. Do not enter real credentials until those gates are cleared, the migration is reviewed and applied to the confirmed development project, and two-account isolation is verified. The app does not fall back to sample or browser-stored values on API failures. List requests use an id cursor so vaults are not silently truncated at a fixed page size.
 
-Folder deletion preserves logins and notes by moving them to Unfiled. Selected bulk actions require confirmation. Values generated for the add form travel only in React state, not URLs or browser storage. Current demo data lasts only for the tab's mounted app session; refresh resets it.
+The generator uses Web Crypto with rejection sampling and a shuffle; selected character categories are guaranteed. Health remains a local length/reuse hint, not a breach check, calibrated strength estimator or M6 score. Production summaries need approved overlapping-count definitions, freshness, ownership and formula contracts. No OpenAI calls belong in the vault.
+
+Folder deletion preserves logins and notes by moving them to Unfiled. Selected bulk actions require confirmation. Values generated for the add form travel only in React state, not URLs or browser storage.
 
 ## Validation
 

@@ -10,6 +10,8 @@ const json = (value: unknown, status = 200) => NextResponse.json(value, {
   headers: { "Cache-Control": "no-store", "Pragma": "no-cache" },
 });
 const fail = (message: string, status: number) => json({ error: message }, status);
+const PAGE_SIZE = 100;
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type CipherRow = {
   id: string;
@@ -43,18 +45,24 @@ export async function GET(request: Request) {
   if (!result.auth) return result.response!;
   const auth = result.auth;
 
-  const { data, error } = await auth.db
+  const after = new URL(request.url).searchParams.get("after");
+  if (after !== null && !UUID_V4.test(after)) return fail("Invalid page cursor.", 400);
+
+  const selection = auth.db
     .from("vault_items")
     .select("id, owner_id, ciphertext, nonce, vault_salt, kdf, kdf_iterations, key_version, created_at, updated_at")
-    .order("updated_at", { ascending: false })
-    .limit(500);
+    .eq("owner_id", auth.user.id);
+  const pageQuery = (after ? selection.gt("id", after) : selection)
+    .order("id", { ascending: true })
+    .limit(PAGE_SIZE);
+  const { data, error } = await pageQuery;
   if (error) return fail("Vault items could not be loaded.", 502);
   const rows = data as unknown as Array<CipherRow & { owner_id: string }> | null;
   if (!rows || rows.some((row) => row.owner_id !== auth.user.id)) {
     return fail("Vault access could not be verified.", 502);
   }
   const items: CipherRow[] = rows.map(({ owner_id: _ownerId, ...row }) => row);
-  return json({ items });
+  return json({ items, nextCursor: rows.length === PAGE_SIZE ? rows[rows.length - 1].id : null });
 }
 
 /** Create an encrypted row. Plaintext fields are not accepted by this endpoint. */

@@ -40,7 +40,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   const { data, error } = await result.auth.db.from("vault_items").update({
     ...toVaultItemUpdate(body),
     updated_at: new Date().toISOString(),
-  }).eq("id", id).select("id, owner_id").maybeSingle();
+  }).eq("id", id).eq("owner_id", result.auth.user.id).select("id, owner_id").maybeSingle();
   if (error) return json({ error: "Vault item could not be updated." }, 502);
   if (!data) return json({ error: "Vault item not found." }, 404);
   if (data.owner_id !== result.auth.user.id) return json({ error: "Vault access could not be verified." }, 502);
@@ -52,7 +52,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   if (!result.auth) return result.response!;
   const id = await resolveId(context);
   if (!id) return json({ error: "Invalid item id." }, 400);
-  const { data, error } = await result.auth.db.from("vault_items").delete().eq("id", id).select("id, owner_id").maybeSingle();
+  const { data, error } = await result.auth.db.from("vault_items").delete().eq("id", id).eq("owner_id", result.auth.user.id).select("id, owner_id").maybeSingle();
   if (error) return json({ error: "Vault item could not be deleted." }, 502);
   if (!data) return json({ error: "Vault item not found." }, 404);
   if (data.owner_id !== result.auth.user.id) return json({ error: "Vault access could not be verified." }, 502);
