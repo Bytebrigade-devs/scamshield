@@ -22,7 +22,7 @@ flowchart LR
         UC2["UC-02: Monitor Business & Revenue Analytics (M5-03, M5-05)"]
         UC3["UC-03: Analyze AI Scam Threat Patterns (M5-04)"]
         UC4["UC-04: Search & Inspect User Accounts (M5-09)"]
-        UC5["UC-05: Suspend / Reactivate User Account (M5-10)"]
+        UC5["UC-05: Suspend / Reactivate Subscription (M5-10)"]
         UC6["UC-06: Add Internal Support Note (M5-09)"]
         UC7["UC-07: Review Append-Only Audit Log (M5-11)"]
         UC8["UC-08: Export Analytics to CSV (M5-07)"]
@@ -52,9 +52,11 @@ flowchart LR
 
 ---
 
-## 2. Activity Diagram: Account Moderation & Audit Logging
+## 2. Activity Diagram: Subscription Moderation & Audit Logging
 
-This diagram illustrates how an administrator suspends an abusive account while enforcing Role-Based Access Control and generating an append-only audit log.
+Support can read revenue. Administrators can suspend and reactivate eligible subscriptions (M5-OD-01). Suspension blocks checker access while login and history remain available (FR04). The schema steward applied and verified the audit SQL on the shared database as of 11 December 2026 (FR05).
+
+This diagram illustrates how an administrator suspends a subscription while enforcing Role-Based Access Control and generating an append-only audit log.
 
 ```mermaid
 flowchart TD
@@ -64,17 +66,17 @@ flowchart TD
     InspectProfile --> CheckZeroKnowledge{"Check Privacy Boundary"}
     CheckZeroKnowledge -->|Strict Enforcement| ShieldVault["Zero Raw-Content Access:<br/>Passwords and messages remain hidden"]
     
-    ShieldVault --> ClickSuspend[Click 'Suspend Account']
+    ShieldVault --> ClickSuspend[Click 'Suspend Subscription']
     ClickSuspend --> CheckRole{"Check User Role (RBAC)"}
     
-    CheckRole -->|Role != Admin| AccessDenied[Display RBAC Error Modal: 'Only Admin can suspend']
+    CheckRole -->|Role != Admin| AccessDenied[Display RBAC Error Modal: 'Only Admin can suspend or reactivate']
     AccessDenied --> EndFailure([Operation Terminated])
     
     CheckRole -->|Role == Admin| OpenModal[Open Moderation Confirmation Modal]
     OpenModal --> InputReason[Admin enters mandatory audit justification]
     InputReason --> SubmitAction[Submit Suspension]
     
-    SubmitAction --> UpdateDB[Update user status to 'Suspended']
+    SubmitAction --> UpdateDB[Set subscription status to 'Suspended']
     UpdateDB --> CreateAudit[Create append-only audit record in public.audit_logs]
     CreateAudit --> StampMetadata[Record: AdminEmail, Timestamp, TargetEmail, Justification, IP]
     StampMetadata --> RefreshUI[Update User Management table and Needs Attention badge]
@@ -122,75 +124,134 @@ sequenceDiagram
 
 ## 4. Entity-Relationship (ER) & Schema Diagram
 
+This diagram shows foreign keys in the deployed 0001–0010 model and the proposed 0011 assignee change. Directory and aggregate results are functions, with no M5 views or event tables.
+
 ```mermaid
 erDiagram
     AUTH_USERS {
         uuid id PK
-        string email
-        string app_metadata_role "admin | support"
     }
-
-    USERS_VIEW {
-        uuid id PK
-        string name
-        string email
-        string plan "Sentinel | Guardian | Aegis"
-        string status "Active | Trialing | Cancelled | Suspended"
-        date joined
-        int checks_count
-        int vault_count
-        numeric billing_amount
+    SUBSCRIPTIONS {
+        uuid user_id PK,FK
     }
-
-    AUDIT_LOGS {
-        uuid id PK
-        uuid admin_id FK
-        string admin_email
-        string admin_role
-        string action
-        string target_identifier
-        text details
-        string ip_address
-        timestamp created_at
-    }
-
     SUPPORT_TICKETS {
         uuid id PK
-        string ticket_number
+        text ticket_number UK
         uuid user_id FK
-        string user_email
-        string subject
-        string category
-        string status "Open | In Progress | Resolved"
-        string priority
+        uuid assigned_to FK
+        text user_email
+        text subject
+        text category
+        text status
+        text priority
         text internal_notes
-        timestamp created_at
+        timestamptz created_at
+        timestamptz updated_at
     }
-
-    VERDICT_FEEDBACK {
+    SUPPORT_MESSAGES {
         uuid id PK
-        string check_id
-        uuid user_id FK
-        string user_email
-        string taxonomy_category
-        string system_verdict
-        string user_reaction "False Positive | False Negative | Helpful"
-        text user_comment
-        string status
-        timestamp created_at
+        uuid ticket_id FK
+        uuid author_id FK
+        text author_type
+        text body
+        timestamptz created_at
     }
-
-    ANALYTICS_EVENTS {
+    M5_SUBSCRIPTION_SUSPENSIONS {
+        uuid user_id PK,FK
+        text previous_status
+        text plan
+        text billing_cycle
+        timestamptz started_at
+        timestamptz renews_at
+        timestamptz cancelled_at
+    }
+    AUDIT_LOGS {
         uuid id PK
-        string event_name
-        string source_module
-        string visitor_id
-        jsonb metadata
-        timestamp created_at
+        uuid admin_id "historical actor UUID"
+        uuid target_user_id "historical target UUID"
+        text admin_email
+        text admin_role
+        text action
+        text target_identifier
+        text details
+        text ip_address
+        text user_agent
+        timestamptz created_at
     }
+    AUTH_USERS |o--o{ SUPPORT_TICKETS : "owns, delete cascades"
+    AUTH_USERS |o--o{ SUPPORT_TICKETS : "assigned, 0011 proposes delete set null"
+    AUTH_USERS |o--o{ SUPPORT_MESSAGES : "authors, delete sets null"
+    SUPPORT_TICKETS ||--o{ SUPPORT_MESSAGES : "contains, delete cascades"
+    AUTH_USERS ||--o| SUBSCRIPTIONS : "owns, delete cascades"
+    SUBSCRIPTIONS ||--o| M5_SUBSCRIPTION_SUSPENSIONS : "has snapshot, delete cascades"
+```
 
-    ADMIN_USERS ||--o{ AUDIT_LOGS : performs
-    USERS_VIEW ||--o{ SUPPORT_TICKETS : submits
-    USERS_VIEW ||--o{ VERDICT_FEEDBACK : reports
-    USERS_VIEW ||--o{ ANALYTICS_EVENTS : triggers
+Audit entries intentionally have no foreign keys to Auth users. Migration 0012 changes function permissions and calendar boundaries. Migration 0013 adds a steward-only function. Neither adds a table relationship.
+
+## Backend read and audited write paths
+
+```mermaid
+sequenceDiagram
+    actor Staff
+    participant Screen as Admin screen
+    participant API as Admin route
+    participant Auth as Supabase Auth
+    participant DB as PostgreSQL
+    Staff->>Screen: Search or request an export
+    Screen->>API: Send filters with session cookie
+    API->>Auth: Verify user and application role
+    API->>DB: Request approved fields or an audited export
+    DB->>DB: Recheck role and append export audit entry
+    DB-->>API: Return records or fail the operation
+    API-->>Screen: Render a page, download CSV, or show an error
+```
+
+Ticket resolution uses the same verification path. PostgreSQL locks the ticket, updates its status and appends the audit row in a single transaction. A retry against an already resolved ticket returns the resolved state without a second audit row.
+
+## Signup overview and support inbox
+
+```mermaid
+sequenceDiagram
+    actor Staff
+    participant Screen as Existing admin screen
+    participant API as Verified staff route
+    participant DB as PostgreSQL
+    Staff->>Screen: Choose signup range
+    Screen->>API: GET analytics for 7, 30 or 90 days
+    API->>DB: Read signup buckets and current statuses
+    DB-->>Screen: Return aggregate chart values
+    Staff->>API: Export overview CSV as administrator
+    API->>DB: Prepare aggregate report and append audit entry
+    DB-->>Screen: Allow download after audit commit
+    Staff->>API: Resolve a support ticket
+    API->>DB: Update ticket and append audit entry atomically
+    DB-->>Screen: Refresh filtered ticket list
+```
+
+## Subscription moderation and in-app conversations
+
+```mermaid
+sequenceDiagram
+    actor Administrator
+    participant API as M5 server route
+    participant DB as PostgreSQL
+    participant M2 as Existing entitlement check
+    Administrator->>API: Suspend or restore with a reason
+    API->>API: Verify Auth session and administrator permission
+    API->>DB: Call service-only moderation procedure
+    DB->>DB: Recheck actor role and lock subscription
+    DB->>DB: Update M2 status and append audit in one transaction
+    M2->>DB: Read existing subscription status for new checks
+```
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    actor Staff
+    participant DB as Ticket and message procedures
+    Customer->>DB: Submit with verified session
+    DB->>DB: Insert owner ticket and first message atomically
+    Staff->>DB: Reply or resolve with verified staff session
+    DB->>DB: Save staff action and audit entry in one transaction
+    Customer->>DB: Read only their own conversations
 ```

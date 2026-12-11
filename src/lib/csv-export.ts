@@ -146,3 +146,10 @@ export function generateAuditCsv(auditLogs: AuditLogEntry[]): string {
 
   return [headers.map(escapeCsvField).join(","), ...rows].join("\n");
 }
+
+/** Serializes allowlisted server-export columns using CRLF and spreadsheet formula protection. */
+export function generateAdminCsv(headers: string[], rows: (string | null)[][]) {
+  const safeField = (value: string | null) =>
+    escapeCsvField(value !== null && (/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value)) ? `'${value}` : value);
+  return [headers, ...rows].map((row) => row.map(safeField).join(",")).join("\r\n");
+}
