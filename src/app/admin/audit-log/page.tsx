@@ -94,8 +94,8 @@ export default function AdminAuditLogPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Audit log</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <h1 className="text-2xl font-bold tracking-tight text-text">Audit log</h1>
+          <p className="text-sm text-text-muted mt-0.5">
             {adminBackendMode ? "Operational audit records. CSV export is available to administrators." : "Every admin action is recorded in the operational log. Simulated session records for preview."}
           </p>
         </div>
@@ -105,7 +105,7 @@ export default function AdminAuditLogPage() {
             <select
               value={timeRange}
               onChange={(e) => { setTimeRange(e.target.value); setPage(1); }}
-              className="appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-9 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:border-teal-600 shadow-sm"
+              className="appearance-none bg-surface border border-border-subtle rounded-lg px-3.5 py-2 pr-9 text-sm font-medium text-text hover:bg-background focus:outline-none focus:border-primary shadow-sm"
             >
               {adminBackendMode ? Object.keys(calendarWindows).map((label) => <option key={label}>{label}</option>) : <>
                 <option>Last 24 hours</option>
@@ -113,21 +113,21 @@ export default function AdminAuditLogPage() {
                 <option>Last 30 days</option>
               </>}
             </select>
-            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ChevronDown className="w-4 h-4 text-text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
           <button
             onClick={exportLogs}
             disabled={exporting || (adminBackendMode && audit.state !== "ready")}
-            className="inline-flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg px-3.5 py-2 text-sm font-medium transition shadow-sm"
+            className="inline-flex items-center gap-2 bg-surface border border-border-subtle hover:bg-background text-text rounded-lg px-3.5 py-2 text-sm font-medium transition shadow-sm disabled:bg-disabled-bg disabled:text-disabled-text"
           >
-            <Download className="w-4 h-4 text-slate-500" />
+            <Download className="w-4 h-4 text-text-muted" />
             <span>{exporting ? "Exporting…" : "Export CSV"}</span>
           </button>
         </div>
       </div>
 
-      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
+      {exportError && <p role="alert" className="text-sm text-danger">{exportError}</p>}
 
       {/* Search and Filters Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 flex-wrap">
@@ -138,16 +138,16 @@ export default function AdminAuditLogPage() {
             value={searchTerm}
             maxLength={adminBackendMode ? 100 : undefined}
             onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
-            className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-teal-600 shadow-sm"
+            className="w-full bg-surface border border-border-subtle rounded-lg pl-9 pr-3.5 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:border-primary shadow-sm"
           />
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
         </div>
 
         <div className="relative w-full sm:w-44">
           <select
             value={actionFilter}
             onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
-            className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
+            className="w-full appearance-none bg-surface border border-border-subtle rounded-lg px-3.5 py-2 pr-8 text-sm text-text focus:outline-none focus:border-primary shadow-sm"
           >
             <option value="All">Action: All</option>
             {adminBackendMode ? backendActions.map(([code, label]) => <option key={code} value={code}>{label}</option>) : <>
@@ -159,20 +159,20 @@ export default function AdminAuditLogPage() {
             <option value="Changed role">Changed role</option>
             </>}
           </select>
-          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <ChevronDown className="w-4 h-4 text-text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         <div className="relative w-full sm:w-40">
           <select
             value={adminFilter}
             onChange={(e) => { setAdminFilter(e.target.value); setPage(1); }}
-            className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
+            className="w-full appearance-none bg-surface border border-border-subtle rounded-lg px-3.5 py-2 pr-8 text-sm text-text focus:outline-none focus:border-primary shadow-sm"
           >
             <option value="All">Admin: All</option>
             <option value="Super admin">Super admin</option>
             <option value="Support admin">Support admin</option>
           </select>
-          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <ChevronDown className="w-4 h-4 text-text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         <div className="relative w-full sm:w-36">
@@ -181,21 +181,21 @@ export default function AdminAuditLogPage() {
             disabled={adminBackendMode}
             title={adminBackendMode ? "Use the action filter for denied actions." : undefined}
             onChange={(e) => setResultFilter(e.target.value)}
-            className="w-full appearance-none bg-white border border-slate-200 rounded-lg px-3.5 py-2 pr-8 text-sm text-slate-700 focus:outline-none focus:border-teal-600 shadow-sm"
+            className="w-full appearance-none bg-surface border border-border-subtle rounded-lg px-3.5 py-2 pr-8 text-sm text-text focus:outline-none focus:border-primary shadow-sm disabled:bg-disabled-bg disabled:text-disabled-text"
           >
             <option value="All">Result: All</option>
             <option value="Success">Success</option>
             <option value="Denied">Denied</option>
           </select>
-          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <ChevronDown className="w-4 h-4 text-text-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
       </div>
 
       {/* Audit Log Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+      <div className="bg-surface rounded-xl border border-border-subtle overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <thead className="bg-background border-b border-border-subtle text-xs font-semibold text-text-muted uppercase tracking-wider">
               <tr>
                 <th className="px-5 py-3.5">Time</th>
                 <th className="px-4 py-3.5">Admin</th>
@@ -205,44 +205,44 @@ export default function AdminAuditLogPage() {
                 <th className="px-5 py-3.5">Reason</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border-subtle">
               {adminBackendMode && filteredLogs.length === 0 && (
-                <tr><td colSpan={6} className="px-5 py-4 text-slate-600" role="status">
+                <tr><td colSpan={6} className="px-5 py-4 text-text-muted" role="status">
                   {adminPageMessage(audit.state, "audit entries")}
                   {audit.state === "error" && (
-                    <button className="ml-2 text-teal-800 underline" onClick={() => setRevision(revision + 1)}>Retry</button>
+                    <button className="ml-2 text-primary underline hover:text-primary-hover" onClick={() => setRevision(revision + 1)}>Retry</button>
                   )}
                 </td></tr>
               )}
               {filteredLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap font-medium">
+                <tr key={log.id} className="hover:bg-background transition-colors">
+                  <td className="px-5 py-3.5 text-xs text-text-muted whitespace-nowrap font-medium">
                     {log.time}
                   </td>
-                  <td className="px-4 py-3.5 text-slate-800 font-medium">
+                  <td className="px-4 py-3.5 text-text font-medium">
                     {log.admin}
                   </td>
-                  <td className="px-5 py-3.5 text-slate-900 font-semibold">
+                  <td className="px-5 py-3.5 text-text font-semibold">
                     {log.action}
                   </td>
-                  <td className="px-4 py-3.5 text-slate-700">
+                  <td className="px-4 py-3.5 text-text">
                     {log.target}
                   </td>
                   <td className="px-4 py-3.5">
                     <span
                       className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                        log.result === "Success" ? "text-emerald-700" : log.result === "Denied" ? "text-red-700" : "text-slate-500"
+                        log.result === "Success" ? "text-success" : log.result === "Denied" ? "text-danger" : "text-text-muted"
                       }`}
                     >
                       <span
                         className={`w-2 h-2 rounded-full ${
-                          log.result === "Success" ? "bg-emerald-500" : log.result === "Denied" ? "bg-red-500" : "bg-slate-400"
+                          log.result === "Success" ? "bg-success" : log.result === "Denied" ? "bg-danger" : "bg-border-control"
                         }`}
                       ></span>
                       {log.result}
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-xs text-slate-500">
+                  <td className="px-5 py-3.5 text-xs text-text-muted">
                     {log.reason}
                   </td>
                 </tr>
@@ -252,27 +252,28 @@ export default function AdminAuditLogPage() {
         </div>
 
         {adminBackendMode && (
-          <div className="flex items-center gap-3 px-5 py-3 text-xs text-slate-600">
-            <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <div className="flex items-center gap-3 px-5 py-3 text-xs text-text-muted">
+            <button disabled={page === 1} onClick={() => setPage(page - 1)} className="disabled:text-disabled-text">Previous</button>
             <span>Page {page}</span>
             <button disabled={audit.state !== "ready" || audit.nextPage === null}
-              onClick={() => { if (audit.state === "ready" && audit.nextPage) setPage(audit.nextPage); }}>
+              onClick={() => { if (audit.state === "ready" && audit.nextPage) setPage(audit.nextPage); }}
+              className="disabled:text-disabled-text">
               Next
             </button>
           </div>
         )}
 
         {/* Footer info banner */}
-        <div className="p-4 bg-slate-50/60 border-t border-slate-200 text-xs text-slate-500 flex items-center justify-between">
+        <div className="p-4 bg-background border-t border-border-subtle text-xs text-text-muted flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-teal-700" />
+            <Lock className="w-3.5 h-3.5 text-primary" />
             <span>
               <strong>Audit Trail:</strong> {adminBackendMode
                 ? "Records are read from the audit service. Use the action filter to find denied actions."
                 : "Simulated in preview session storage; production schema enforces PostgreSQL RLS with revoked UPDATE/DELETE privileges."}
             </span>
           </div>
-          <span className="text-[11px] text-slate-400">IS2901 M5 Compliance</span>
+          <span className="text-[11px] text-text-muted">IS2901 M5 Compliance</span>
         </div>
       </div>
     </div>

@@ -1,11 +1,23 @@
 # ScamShield Module 5 technical handoff
 
 **Owner:** Vishmi Himaya
-**Target for steward review:** `scamshield-shared-dev` (`gcqfwynvtjjokndpturf`). Development and the deployed Vercel app share this target. The old project beginning with `xegq` is out of scope. The steward reports that migrations 0001–0010 from commit `340e7bc` were applied on 8 December 2026. The steward verified four tables, 17 functions, four indexes, RLS and negative permissions. No fixture data or deployment changes were made. The proposed 0011–0013 changes have only been tested locally. The schema steward controls review, backups, application and release. Do not seed the shared project.
+**Target for steward review:** `scamshield-shared-dev` (`gcqfwynvtjjokndpturf`). Development and the deployed Vercel app share this target. The old project beginning with `xegq` is out of scope. The schema steward applied and verified all 13 numbered migrations on shared-dev as of 11 December 2026, including the audit SQL (FR05). The schema steward controls review, backups, application and release. Do not seed the shared project.
+
+## Resolved permissions (M5-OD-01)
+
+| Operation | Support | Administrator |
+| --- | --- | --- |
+| Read revenue | Allowed, read-only | Allowed |
+| Suspend a subscription | Denied | Allowed with a reason |
+| Reactivate an eligible subscription | Denied | Allowed with a reason |
+
+FR04 suspension blocks checker access. Login and read-only history remain available.
 
 ## Apply order and dependencies
 
-Review all files under [supabase/drafts](../supabase/drafts/) before applying. Each file has a transaction. Use the existing M2 profiles/subscriptions and Supabase Auth objects first. M4 checker and M2 payment ledger are optional sources for 0010. Never apply the superseded all-in-one `docs/m5-schema.sql` alongside these files.
+Review all files under [supabase/drafts](../supabase/drafts/) before applying. Each file has a transaction. Use the existing M2 profiles/subscriptions and Supabase Auth objects first. M4 checker and M2 payment ledger are optional sources for 0010.
+
+The obsolete all-in-one schema was removed. The canonical numbered migrations are in [supabase/drafts/](../supabase/drafts/).
 
 | Order | Filename | Functionality |
 | --- | --- | --- |
@@ -19,9 +31,9 @@ Review all files under [supabase/drafts](../supabase/drafts/) before applying. E
 | 0008 | `M5-migration-0008-moderation-draft.sql` | Subscription snapshot and service-only moderation |
 | 0009 | `M5-migration-0009-support-conversations-draft.sql` | Owner-only help requests and conversations, staff replies |
 | 0010 | `M5-migration-0010-product-metrics-draft.sql` | Aggregate simulated payment and checker statistics |
-| 0011 | `M5-migration-0011-support-assignee-delete-draft.sql` | Proposed assignee FK with ON DELETE SET NULL |
-| 0012 | `M5-migration-0012-audit-and-calendar-draft.sql` | Proposed admin-only audit access and Asia/Colombo reporting dates |
-| 0013 | `M5-migration-0013-expired-suspension-recovery-draft.sql` | Proposed SQL-owner-only recovery procedure |
+| 0011 | `M5-migration-0011-support-assignee-delete-draft.sql` | Assignee FK with ON DELETE SET NULL |
+| 0012 | `M5-migration-0012-audit-and-calendar-draft.sql` | Admin-only audit access and Asia/Colombo reporting dates |
+| 0013 | `M5-migration-0013-expired-suspension-recovery-draft.sql` | SQL-owner-only recovery procedure |
 
 ## Tables, keys and constraints
 
@@ -37,8 +49,8 @@ All four tables enable RLS and revoke direct access from anonymous, authenticate
 ## Procedures and workflows
 
 - Directory and reports use `m5_user_directory`, `m5_export_user_directory`, `m5_active_subscription_mix`, `m5_signup_count`, `m5_signup_report`, `m5_export_overview`, `m5_operations_summary` and `m5_product_metrics`. Under 0012 only administrators can read or export full audit rows. `m5_read_audit_logs` rechecks the role. `m5_record_export_denial` still records denied support exports. Audit dates include both selected Sri Lanka dates. Timestamps are stored as timestamptz and CSV retains the timestamp offset. Reports use counts and omit sensitive fields. CSV preparation and its audit row are transactional.
-- Customer flow uses `m5_open_ticket`, `m5_my_tickets`, `m5_support_thread` and `m5_reply_ticket`. The first message and ticket are stored in one transaction. Customers can list and reply to their own tickets. Staff use `m5_list_support_tickets`, the staff conversation mode and `m5_resolve_support_ticket`. A staff reply changes the ticket to In Progress. Resolved tickets reject replies. Staff replies and resolution append audit records in the same transaction. Audit records omit reply body and secrets. Customer actions carry an immutable message author and timestamp while the conversation exists. The proposed reply destination is the in-app thread. No email is sent.
-- The administrator-only moderation proposal uses `m5_moderate_subscription`. Only the backend's existing service-role client can invoke it. The HTTP route passes the actor ID from verified Auth and the SQL rechecks the actor's current role. Suspension locks the existing subscription, stores the original fields and sets its M2 status to suspended. This blocks new checker activity via M2 entitlement, while login and read-only history remain available. Reactivation restores the prior status only when the original plan, cycle and timestamps match and the entitlement is still valid. It refuses expired, externally altered, missing and past-due restore states. It does not extend dates or create subscriptions. Support attempts are denied and audited. Confirm the admin-only decision before rollout.
+- Customer flow uses `m5_open_ticket`, `m5_my_tickets`, `m5_support_thread` and `m5_reply_ticket`. The first message and ticket are stored in one transaction. Customers can list and reply to their own tickets. Staff use `m5_list_support_tickets`, the staff conversation mode and `m5_resolve_support_ticket`. A staff reply changes the ticket to In Progress. Resolved tickets reject replies. Staff replies and resolution append audit records in the same transaction. Audit records omit reply body and secrets. Customer actions carry an immutable message author and timestamp while the conversation exists. Replies stay in the in-app thread.
+- The approved administrator-only moderation flow uses `m5_moderate_subscription`. Only the backend's existing service-role client can invoke it. The HTTP route passes the actor ID from verified Auth and the SQL rechecks the actor's current role. Suspension locks the existing subscription, stores the original fields and sets its M2 status to suspended. This blocks new checker activity via M2 entitlement, while login and read-only history remain available. Reactivation restores the prior status only when the original plan, cycle and timestamps match and the entitlement is still valid. It refuses expired, externally altered, missing and past-due restore states. It does not extend dates or create subscriptions. Support attempts are denied and audited.
 - Role provisioning proposal. The steward or a designated account admin verifies the intended staff UUID and requested role against a team-approved list. Use the Supabase Auth Admin API from a controlled server-side session to merge `role` into `app_metadata` while preserving other metadata. Do not use `user_metadata` or create a public role-setting endpoint. Record approval, actor, target, old and new role and time in the steward's change log, refresh sessions, and verify ordinary/staff access. For revocation remove the role and verify the DB function checks immediately. No user roles have been modified by this branch.
 
 ## Overview data and privacy
@@ -56,7 +68,7 @@ Staff API responses carry no database keys. The server verifies every staff requ
 
 ## Approvals and customer wording
 
-- M2: Review the standalone `/account/support` page and the proposed account navigation link. Existing account screens are unchanged. Verify the suspend/restore contract, stale/legacy suspensions and checker entitlement against staged test identities. Existing M2 writes compare previous state so a concurrent suspension survives stale checkout or cancellation.
+- M2: Review customer support navigation before release. The page and all customer ticket endpoints require backend mode, and the account navigation has no support link. Verify the suspend/restore contract, stale/legacy suspensions and checker entitlement in isolation. Existing M2 writes compare previous state so a concurrent suspension survives stale checkout or cancellation.
 - M1: Review the proposed customer wording **“Tell us how we can help. Keep passwords, codes, vault entries, and scam message text out of your request.”** Confirm labels for category, subject and reply before publishing navigation.
 - Steward and team: Approve grants, admin/support roles, in-app replies, lifecycle/retention and handling of older records. Confirm the schemas of the ledger and checker sources. Do not enable live backend mode until the ordered SQL and access checks have been reviewed.
 
@@ -68,9 +80,9 @@ Before any approved application, make a backup and review Auth claims, existing 
 
 ## Migration tracking and repeat execution
 
-Treat the ten applied files and their recorded SHA256 hashes as immutable. On shared-dev, verify the steward's ledger and skip 0001–0010. Apply each approved corrective file once in order and record its filename, checksum, target, timestamp and outcome. On a fresh database, install the prerequisite M2 schema first, then apply 0001 through the latest approved migration exactly once. Migrations 0008, 0009, 0010 and 0013 are apply-once files. Their plain CREATE statements can fail on a second run. A corrective migration does not make those files rerunnable. If the applied state is unclear after a failure, inspect the migration history, object signatures and constraints before proceeding. Do not replay a successful migration or drop objects to clear duplicate errors. Rebuild a disposable local database from scratch when testing a full reinstall.
+Treat all 13 applied files and their recorded SHA256 hashes as immutable. Skip 0001 through 0013 on shared-dev. On a fresh database, install the prerequisite M2 schema first, then apply 0001 through the latest approved migration exactly once. Migrations 0008, 0009, 0010 and 0013 are apply-once files and must never be rerun. Their plain CREATE statements can fail on a second run. A corrective migration does not make those files rerunnable. If the applied state is unclear after a failure, inspect the migration history, object signatures and constraints before proceeding. Do not replay a successful migration or drop objects to clear duplicate errors. Rebuild a disposable local database from scratch when testing a full reinstall.
 
-## Proposed expired-suspension recovery
+## Expired-suspension recovery
 
 M2 rejects checkout for both suspended and past-due subscriptions. An expired cancelled subscription has no checker entitlement, but M2 lets its owner buy a new plan through normal checkout. The recovery procedure therefore changes the expired suspended row to cancelled, retaining the original start, expiry, plan and billing cycle. It fills a missing cancellation timestamp and removes any stale restore snapshot. The operation locks one subscription row and writes an audit record in the same transaction. If the audit insert fails, the status and snapshot remain unchanged. A second invocation refuses the now-cancelled row.
 
@@ -94,7 +106,7 @@ The sample rolls back by default. For a separately authorized recovery, confirm 
 
 ## Positive-path verification for the steward
 
-Keep `NEXT_PUBLIC_M5_MODE=backend` disabled on shared deployment until the steward applies and verifies 0011–0013. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
+Keep `NEXT_PUBLIC_M5_MODE=backend` disabled on the shared deployment pending rollout approval. Customer support also awaits M2 navigation review, the retention decision and M1 privacy wording confirmation. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
 
 1. Prepare one approved admin and one approved support account, with roles assigned through the controlled Auth Admin workflow. Verify each account signs in and the other role's privileges are absent.
 2. As both roles, open the directory and search for the two approved accounts. Verify rows contain only the approved projection. Confirm support cannot export.
@@ -105,4 +117,4 @@ Keep `NEXT_PUBLIC_M5_MODE=backend` disabled on shared deployment until the stewa
 
 ## Retention and approvals
 
-Migration 0011 only changes deletion of a staff assignee. The customer-to-ticket and ticket-to-message cascades stay in place pending a team privacy and retention decision. Review 0011–0013, approve admin-only full audit access, and agree on the recovery workflow before rollout. Do not create live accounts or test data until explicitly approved.
+Migration 0011 only changes deletion of a staff assignee. The customer-to-ticket and ticket-to-message cascades stay in place pending a team privacy and retention decision. Confirm the retention decision and agree on the recovery workflow before rollout. Do not create live accounts or test data until explicitly approved.

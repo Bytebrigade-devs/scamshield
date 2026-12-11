@@ -39,14 +39,14 @@ export default function ScamIntelligencePage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-bold tracking-tight text-text">
               Scam Intelligence & Threat Feed
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs bg-teal-50 text-teal-800 border border-teal-200 font-medium">
+            <span className="px-2.5 py-0.5 rounded-full text-xs bg-primary-subtle text-primary border border-primary/30 font-medium">
               M5-04 · Canonical X-13 Taxonomy
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-text-muted mt-1">
             {backend ? "Aggregated counts of retained checks in the last 30 days. No raw content is included." : "Synthetic taxonomy and trend preview."}
           </p>
         </div>
@@ -54,37 +54,37 @@ export default function ScamIntelligencePage() {
 
       {/* Top 3 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-sm font-medium text-slate-600">Total checks classified</div>
-          <div className="text-3xl font-bold text-slate-900 mt-2">{backend ? checker?.count ?? state : 900}</div>
-          <div className="text-xs text-slate-500 mt-1">Categorized under X-13 contract</div>
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">Total checks classified</div>
+          <div className="text-3xl font-bold text-text mt-2">{backend ? checker?.count ?? state : 900}</div>
+          <div className="text-xs text-text-muted mt-1">Categorized under X-13 contract</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-sm font-medium text-slate-600">Top category</div>
-          <div className="text-3xl font-bold text-teal-700 mt-2">{backend ? (checker ? (checker.count ? categories[0].category : "No checks") : state) : "Phishing"}</div>
-          <div className="text-xs text-slate-500 mt-1">{backend ? (checker?.count ? `${categories[0].percentage}% of retained checks` : "Last 30 days") : "45.5% of submitted checks"}</div>
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">Top category</div>
+          <div className="text-3xl font-bold text-primary mt-2">{backend ? (checker ? (checker.count ? categories[0].category : "No checks") : state) : "Phishing"}</div>
+          <div className="text-xs text-text-muted mt-1">{backend ? (checker?.count ? `${categories[0].percentage}% of retained checks` : "Last 30 days") : "45.5% of submitted checks"}</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-sm font-medium text-slate-600">High-concern flagged</div>
-          <div className="text-3xl font-bold text-red-600 mt-2">{backend ? "Unavailable" : "727"}</div>
-          <div className="text-xs text-slate-500 mt-1">Triggered security warnings</div>
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">High-concern flagged</div>
+          <div className="text-3xl font-bold text-danger mt-2">{backend ? "Unavailable" : "727"}</div>
+          <div className="text-xs text-text-muted mt-1">Triggered security warnings</div>
         </div>
       </div>
 
       {/* Category Breakdown Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-        <div className="p-5 border-b border-slate-100">
-          <h2 className="text-base font-bold text-slate-900">Shared taxonomy breakdown (X-13)</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+      <div className="bg-surface rounded-xl border border-border-subtle overflow-hidden shadow-sm">
+        <div className="p-5 border-b border-border-subtle">
+          <h2 className="text-base font-bold text-text">Shared taxonomy breakdown (X-13)</h2>
+          <p className="text-xs text-text-muted mt-0.5">
             Standard threat taxonomy agreed between Module 4 AI Checker and Module 5 Analytics.
           </p>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <thead className="bg-background border-b border-border-subtle text-xs font-semibold text-text-muted uppercase tracking-wider">
               <tr>
                 <th className="px-5 py-3">Category</th>
                 <th className="px-4 py-3">X-13 Contract Code</th>
@@ -93,15 +93,15 @@ export default function ScamIntelligencePage() {
                 <th className="px-5 py-3 text-right">High Concern</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {backend && !checker && <tr><td className="px-5 py-4" colSpan={5} role="status">{state}</td></tr>}
+            <tbody className="divide-y divide-border-subtle">
+              {backend && !checker && <tr><td className="px-5 py-4 text-text-muted" colSpan={5} role="status">{state}</td></tr>}
               {(!backend || checker) && categories.map((cat) => (
-                <tr key={cat.code} className="hover:bg-slate-50/70 transition">
-                  <td className="px-5 py-3.5 font-semibold text-slate-900">{cat.category}</td>
-                  <td className="px-4 py-3.5 text-xs font-mono text-slate-500">{cat.code}</td>
-                  <td className="px-4 py-3.5 text-right font-medium text-slate-900">{cat.count}</td>
-                  <td className="px-4 py-3.5 text-right font-medium text-teal-700">{cat.percentage}%</td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-red-600">{backend ? "—" : cat.flaggedHighRisk}</td>
+                <tr key={cat.code} className="hover:bg-background transition">
+                  <td className="px-5 py-3.5 font-semibold text-text">{cat.category}</td>
+                  <td className="px-4 py-3.5 text-xs font-mono text-text-muted">{cat.code}</td>
+                  <td className="px-4 py-3.5 text-right font-medium text-text">{cat.count}</td>
+                  <td className="px-4 py-3.5 text-right font-medium text-primary">{cat.percentage}%</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-danger">{backend ? "—" : cat.flaggedHighRisk}</td>
                 </tr>
               ))}
             </tbody>
@@ -110,27 +110,27 @@ export default function ScamIntelligencePage() {
       </div>
 
       {/* Daily Volume Trend */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-        <h2 className="text-base font-bold text-slate-900">14-Day evaluation volume trend</h2>
-        <p className="text-xs text-slate-500 mt-0.5">
+      <div className="bg-surface rounded-xl border border-border-subtle p-6 shadow-sm">
+        <h2 className="text-base font-bold text-text">14-Day evaluation volume trend</h2>
+        <p className="text-xs text-text-muted mt-0.5">
           {backend ? "Trend and anomaly rules are unavailable." : "Synthetic example of a spike and an anomaly alert."}
         </p>
 
-        <div className="mt-6 flex items-end justify-between gap-3 h-36 border-b border-slate-200 pb-2">
+        <div className="mt-6 flex items-end justify-between gap-3 h-36 border-b border-border-subtle pb-2">
           {!backend && dailyVolume.map((item) => (
             <div key={item.day} className="flex-1 flex flex-col items-center gap-1.5">
-              <span className={`text-xs font-semibold ${item.count >= 80 ? "text-red-600" : "text-slate-700"}`}>
+              <span className={`text-xs font-semibold ${item.count >= 80 ? "text-danger" : "text-text"}`}>
                 {item.count}
               </span>
-              <div className="w-full bg-slate-100 h-24 rounded-t-sm flex items-end">
+              <div className="w-full bg-background h-24 rounded-t-sm flex items-end">
                 <div
                   style={{ height: `${(item.count / 90) * 100}%` }}
                   className={`w-full rounded-t-sm transition-all ${
-                    item.count >= 80 ? "bg-amber-600" : "bg-[#0F766E]"
+                    item.count >= 80 ? "bg-warning" : "bg-primary"
                   }`}
                 ></div>
               </div>
-              <span className="text-[11px] text-slate-400 mt-1">{item.day}</span>
+              <span className="text-[11px] text-text-muted mt-1">{item.day}</span>
             </div>
           ))}
         </div>

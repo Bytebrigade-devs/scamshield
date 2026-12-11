@@ -1,8 +1,9 @@
-// Build with NEXT_PUBLIC_M5_MODE=backend before running this loopback-only check.
+// Use --disabled with the default build. Otherwise build with NEXT_PUBLIC_M5_MODE=backend.
 const { spawn } = require("node:child_process");
 const { createServer, request } = require("node:http");
 const { createReadStream } = require("node:fs");
 const { readFile } = require("node:fs/promises");
+const { join } = require("node:path");
 const assert = require("node:assert/strict");
 const { chromium, expect } = require("@playwright/test");
 
@@ -18,6 +19,8 @@ const audit = {
   details: "=1+1",
 };
 const calls = [];
+let authRequests = 0;
+const disabled = process.argv.includes("--disabled");
 const preview = process.argv.includes("--preview");
 const cloudPreview = process.argv.includes("--cloud-preview");
 const threadMessages = [];
@@ -34,6 +37,7 @@ function stubSupabase() {
     };
     const support = req.headers.authorization === "Bearer test-support";
     if (req.url === "/auth/v1/user") {
+      authRequests += 1;
       const customer = req.headers.authorization === "Bearer test-customer";
       if (!support && !customer && req.headers.authorization !== "Bearer test-admin") {
         return send(401, { message: "Invalid local test session" });
@@ -82,6 +86,9 @@ function stubSupabase() {
     if (rpc === "m5_product_metrics") return send(200, {
       checker: { count: 8, groups: [] }, billing: { count: 1, totalLkr: 990 },
     });
+    if ((rpc === "m5_support_thread" || rpc === "m5_reply_ticket") && !body.p_staff && body.p_ticket !== id) {
+      return send(403, { code: "42501" });
+    }
     if (rpc === "m5_support_thread") return send(200, threadMessages);
     if (rpc === "m5_reply_ticket") {
       threadMessages.push({ id: `${id}-${threadMessages.length}`, author_type: body.p_staff ? "staff" : "customer", body: body.p_body, created_at: new Date().toISOString() });
@@ -224,6 +231,33 @@ async function run() {
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
+    const supportApi = `${appUrl}/api/support/tickets`;
+    const customerHeaders = { Authorization: "Bearer test-customer" };
+    const ticketInput = { subject: "Customer test", category: "General", body: "Help, please" };
+    if (disabled) {
+      const before = { authRequests, calls: calls.length };
+      const supportRequests = [];
+      page.on("request", (outgoing) => {
+        if (outgoing.url().startsWith(supportApi)) supportRequests.push(outgoing.url());
+      });
+      await page.goto(`${appUrl}/account/support`);
+      await expect(page.getByRole("heading", { name: "Customer support is currently unavailable" })).toBeVisible();
+      await expect(page.locator("main form")).toHaveCount(0);
+      assert.deepEqual(supportRequests, []);
+      for (const path of [supportApi, `${supportApi}/${id}/messages`]) {
+        for (const method of ["GET", "POST"]) {
+          const response = await context.request.fetch(path, {
+            method, headers: customerHeaders,
+            ...(method === "POST" ? { data: { ...ticketInput } } : {}),
+          });
+          assert.equal(response.status(), 404);
+          assert.equal(response.headers()["cache-control"], "no-store");
+        }
+      }
+      assert.deepEqual({ authRequests, calls: calls.length }, before);
+      console.log("Disabled support checks passed without Auth or RPC calls.");
+      return;
+    }
     if (preview) {
       await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
       await page.goto(`${appUrl}/admin`);
@@ -304,11 +338,9 @@ async function run() {
     assert.equal((await context.request.post(moderation, { data: { reason: "Denied" } })).status(), 403);
     await context.addCookies([{ name: "scamshield_access_token", value: "test-admin", url: appUrl }]);
 
-    const supportApi = `${appUrl}/api/support/tickets`;
     assert.equal((await context.request.get(supportApi)).status(), 401);
-    const customerHeaders = { Authorization: "Bearer test-customer" };
     const opened = await context.request.post(supportApi, {
-      headers: customerHeaders, data: { subject: "Customer test", category: "General", body: "Help, please" },
+      headers: customerHeaders, data: ticketInput,
     });
     assert.equal(opened.status(), 201);
     assert.equal((await opened.json()).id, id);
@@ -316,6 +348,28 @@ async function run() {
     assert.equal((await context.request.post(`${supportApi}/${id}/messages`, {
       headers: customerHeaders, data: { body: "Customer follow-up" },
     })).status(), 201);
+    const thread = await context.request.get(`${supportApi}/${id}/messages`, { headers: customerHeaders });
+    assert.equal(thread.status(), 200);
+    assert((await thread.json()).messages.some(({ body }) => body === "Customer follow-up"));
+    const foreignThread = `${supportApi}/00000000-0000-0000-0000-000000000002/messages`;
+    assert.equal((await context.request.get(foreignThread, { headers: customerHeaders })).status(), 404);
+    assert.equal((await context.request.post(foreignThread, {
+      headers: customerHeaders, data: { body: "Foreign reply" },
+    })).status(), 404);
+    await page.goto(`${appUrl}/admin/analytics`);
+    const selectedRange = page.getByRole("button", { name: "30 days", exact: true });
+    for (const [theme, primary, onPrimary, surface] of [
+      ["light", "rgb(15, 118, 110)", "rgb(255, 255, 255)", "rgb(255, 255, 255)"],
+      ["dark", "rgb(45, 212, 191)", "rgb(15, 23, 42)", "rgb(30, 41, 59)"],
+    ]) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await expect(selectedRange).toHaveCSS("background-color", primary);
+      await expect(selectedRange).toHaveCSS("color", onPrimary);
+      await expect(page.getByRole("button", { name: "Export CSV" })).toHaveCSS("background-color", surface);
+      if (process.env.M5_SCREENSHOT_DIR) {
+        await page.screenshot({ path: join(process.env.M5_SCREENSHOT_DIR, `m5-analytics-${theme}.png`), fullPage: true });
+      }
+    }
     await page.goto(`${appUrl}/admin/support-inbox`);
     await expect(page.getByText("Synthetic support request").first()).toBeVisible();
     await page.getByPlaceholder("Write a reply...").fill("Local in-app reply");

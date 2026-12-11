@@ -22,7 +22,7 @@ flowchart LR
         UC2["UC-02: Monitor Business & Revenue Analytics (M5-03, M5-05)"]
         UC3["UC-03: Analyze AI Scam Threat Patterns (M5-04)"]
         UC4["UC-04: Search & Inspect User Accounts (M5-09)"]
-        UC5["UC-05: Suspend / Reactivate User Account (M5-10)"]
+        UC5["UC-05: Suspend / Reactivate Subscription (M5-10)"]
         UC6["UC-06: Add Internal Support Note (M5-09)"]
         UC7["UC-07: Review Append-Only Audit Log (M5-11)"]
         UC8["UC-08: Export Analytics to CSV (M5-07)"]
@@ -52,9 +52,11 @@ flowchart LR
 
 ---
 
-## 2. Activity Diagram: Account Moderation & Audit Logging
+## 2. Activity Diagram: Subscription Moderation & Audit Logging
 
-This diagram illustrates how an administrator suspends an abusive account while enforcing Role-Based Access Control and generating an append-only audit log.
+Support can read revenue. Administrators can suspend and reactivate eligible subscriptions (M5-OD-01). Suspension blocks checker access while login and history remain available (FR04). The schema steward applied and verified the audit SQL on the shared database as of 11 December 2026 (FR05).
+
+This diagram illustrates how an administrator suspends a subscription while enforcing Role-Based Access Control and generating an append-only audit log.
 
 ```mermaid
 flowchart TD
@@ -64,17 +66,17 @@ flowchart TD
     InspectProfile --> CheckZeroKnowledge{"Check Privacy Boundary"}
     CheckZeroKnowledge -->|Strict Enforcement| ShieldVault["Zero Raw-Content Access:<br/>Passwords and messages remain hidden"]
     
-    ShieldVault --> ClickSuspend[Click 'Suspend Account']
+    ShieldVault --> ClickSuspend[Click 'Suspend Subscription']
     ClickSuspend --> CheckRole{"Check User Role (RBAC)"}
     
-    CheckRole -->|Role != Admin| AccessDenied[Display RBAC Error Modal: 'Only Admin can suspend']
+    CheckRole -->|Role != Admin| AccessDenied[Display RBAC Error Modal: 'Only Admin can suspend or reactivate']
     AccessDenied --> EndFailure([Operation Terminated])
     
     CheckRole -->|Role == Admin| OpenModal[Open Moderation Confirmation Modal]
     OpenModal --> InputReason[Admin enters mandatory audit justification]
     InputReason --> SubmitAction[Submit Suspension]
     
-    SubmitAction --> UpdateDB[Update user status to 'Suspended']
+    SubmitAction --> UpdateDB[Set subscription status to 'Suspended']
     UpdateDB --> CreateAudit[Create append-only audit record in public.audit_logs]
     CreateAudit --> StampMetadata[Record: AdminEmail, Timestamp, TargetEmail, Justification, IP]
     StampMetadata --> RefreshUI[Update User Management table and Needs Attention badge]
@@ -235,7 +237,7 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant M2 as Existing entitlement check
     Administrator->>API: Suspend or restore with a reason
-    API->>API: Verify Auth session and proposed admin permission
+    API->>API: Verify Auth session and administrator permission
     API->>DB: Call service-only moderation procedure
     DB->>DB: Recheck actor role and lock subscription
     DB->>DB: Update M2 status and append audit in one transaction

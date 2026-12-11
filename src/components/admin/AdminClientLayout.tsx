@@ -9,22 +9,22 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const { currentRole } = useAdmin();
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900 antialiased font-sans">
+    <div className="flex min-h-screen bg-background text-text antialiased font-sans">
       <AdminSidebar />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top bar */}
-        <header className="h-14 border-b border-slate-200 bg-white flex items-center justify-between px-6 z-10">
+        <header className="h-14 border-b border-border-subtle bg-surface flex items-center justify-between px-6 z-10">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
               ScamShield Operations
             </span>
-            <span className="text-slate-300">/</span>
-            <span className="text-xs font-medium text-slate-600">
+            <span className="text-text-muted">/</span>
+            <span className="text-xs font-medium text-text-muted">
               Module 5 Administration
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs px-2.5 py-1 rounded-full font-medium bg-teal-50 text-teal-700 border border-teal-200">
+            <span className="text-xs px-2.5 py-1 rounded-full font-medium bg-primary-subtle text-primary border border-primary/30">
               {currentRole === "admin" ? "Super admin" : "Support admin"}
             </span>
           </div>

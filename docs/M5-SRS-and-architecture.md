@@ -15,7 +15,7 @@
 Module 5 serves as **"The Control Room"** of the ScamShield digital safety platform. While end users interact with the marketing funnel (M1), account authentication (M2), password vault (M3), and scam checker (M4), administrators require a high-reliability operational hub to:
 1. **Monitor Business Vitality:** Track subscriber acquisition, conversion rates, mock MRR/ARR, and churn across subscription tiers (*Sentinel*, *Guardian*, *Aegis*).
 2. **Observe AI Threat Telemetry:** Analyze real-time volume of scanned suspicious content, threat category distribution (*phishing*, *romance_scam*, *fake_invoice*, *prize_lottery_scam*, *unknown_other*), and AI model confidence distributions without storing private message text.
-3. **Execute User Moderation & Support:** Search user accounts, apply account suspensions/reactivations with mandatory audit justifications, manage support tickets, and review user-reported verdict disputes.
+3. **Execute User Moderation & Support:** Search user accounts, suspend/reactivate subscriptions with mandatory audit justifications, manage support tickets, and review user-reported verdict disputes.
 4. **Enforce Governance & Auditability:** Ensure Role-Based Access Control (RBAC) and maintain an append-only audit trail for administrative operations.
 5. **Support Module 6 (Digital Safety Score):** Aggregate summary indicators from M2, M3, and M4 into an administrative cohort health overview.
 
@@ -28,8 +28,8 @@ Module 5 serves as **"The Control Room"** of the ScamShield digital safety platf
   * The administrative interface shall reside under protected routes (`/admin/*`).
   * Access shall be gated by role claims (`admin`, `support`). Unauthenticated or standard users attempting access shall be displayed an access-denied barrier.
 * **FR-M5-10: Role-Based Access Control (RBAC)**
-  * *Super Admin Role:* Full privileges (user suspension, account reactivation, support replies, CSV data export).
-  * *Support Admin Role:* Read access to user profiles and support tickets; ability to reply to tickets and reactivate resolved accounts. Destructive moderation (account suspension), role modification, and pricing changes are strictly disabled; revenue is visible as a read-only figure.
+  * *Super Admin Role:* Full privileges (subscription suspension and eligible reactivation, support replies, CSV data export).
+  * *Support Admin Role:* Read access to user profiles and support tickets; ability to reply to tickets and read revenue. Subscription suspension, reactivation, role modification and pricing changes are restricted to administrators (M5-OD-01).
 
 ### Section B: Business & Growth Intelligence
 * **FR-M5-02: User Registration & Status Tracking**
@@ -54,8 +54,9 @@ Module 5 serves as **"The Control Room"** of the ScamShield digital safety platf
 ### Section D: Operations & Governance
 * **FR-M5-09: User Search & Moderation**
   * Provide real-time filtering by user name, email, plan tier, and account status.
-  * Allow authorized administrators to suspend or reactivate accounts with a mandatory written justification.
+  * Allow administrators to suspend or reactivate eligible subscriptions with a mandatory written justification. Suspension blocks checker access. Login and read-only history remain available (interim FR04).
 * **FR-M5-11: Audit Trail**
+  * The schema steward applied and verified the audit SQL on the shared database as of 11 December 2026 (interim FR05).
   * Automatically log administrative actions (timestamp, administrator name, action, target user, detailed reason, IP address).
 * **FR-M5-12: Support Inbox & Ticket Management**
   * Centralize user support inquiries across categories (*Billing*, *Account*, *Login*, *Checker*) with priority and status management (*Open*, *In Progress*, *Resolved*) and reply threads.

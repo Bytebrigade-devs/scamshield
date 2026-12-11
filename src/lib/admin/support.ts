@@ -4,7 +4,11 @@ import { verifiedUser } from "@/lib/subscription-server";
 
 export const supportCategories = ["Billing", "Scam Feedback", "Vault Access", "General"];
 
-export async function supportCustomer(request: NextRequest) {
+function customerSupportUnavailable() {
+  return adminResponse({ error: "Customer support is currently unavailable." }, 404);
+}
+
+async function supportCustomer(request: NextRequest) {
   try {
     const auth = await verifiedUser(request);
     return auth ? { db: auth.db } : { response: adminResponse({ error: "Sign in required." }, 401) };
@@ -19,6 +23,8 @@ function parsePage(request: NextRequest) {
 }
 
 export async function customerTickets(request: NextRequest, creating: boolean) {
+  if (process.env.NEXT_PUBLIC_M5_MODE !== "backend") return customerSupportUnavailable();
+  if (creating && isCrossOrigin(request)) return adminResponse({ error: "Cross-origin submissions are forbidden." }, 403);
   const access = await supportCustomer(request);
   if (access.response) return access.response;
   try {
@@ -49,6 +55,7 @@ export async function customerTickets(request: NextRequest, creating: boolean) {
 }
 
 export async function supportThread(request: NextRequest, id: string, staff: boolean, replying: boolean) {
+  if (!staff && process.env.NEXT_PUBLIC_M5_MODE !== "backend") return customerSupportUnavailable();
   if (replying && isCrossOrigin(request)) return adminResponse({ error: "Cross-origin replies are forbidden." }, 403);
   const access = staff ? await requireAdminStaff(request) : await supportCustomer(request);
   if (access.response) return access.response;
