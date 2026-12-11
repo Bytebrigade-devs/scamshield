@@ -40,6 +40,29 @@ insert into public.support_tickets (id, ticket_number, user_email, subject, cate
 values ('00000000-0000-0000-0000-000000000010', 'SUP-TEST', 'customer@example.test', 'Test ticket', 'General', 'Private notes'),
        ('00000000-0000-0000-0000-000000000011', 'SUP-FAIL', 'customer@example.test', 'Rollback ticket', 'General', null);
 
+-- Isolate additional signup fixtures so the rest of the harness retains its baseline.
+begin;
+insert into auth.users (id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-000000000081', 'customer-role@example.test', '{"role":"customer"}'),
+  ('00000000-0000-0000-0000-000000000082', 'no-metadata@example.test', null),
+  ('00000000-0000-0000-0000-000000000083', 'normalized-staff@example.test', '{"role":" SUPPORT "}');
+insert into public.subscriptions (user_id, plan, status, billing_cycle, started_at, renews_at)
+values ('00000000-0000-0000-0000-000000000001', 'guardian', 'active', 'monthly', now() - interval '1 day', now() + interval '1 day'),
+       ('00000000-0000-0000-0000-000000000002', 'sentinel', 'trialing', null, now() - interval '1 day', now() + interval '1 day');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+do $$
+declare
+  report jsonb := public.m5_signup_report(7);
+begin
+  if public.m5_signup_count(7) is distinct from 3
+    or (report ->> 'signupCount')::integer is distinct from 3
+    or (select sum((bucket ->> 'count')::integer) from jsonb_array_elements(report -> 'buckets') as bucket) is distinct from 3
+    or report -> 'statuses' is distinct from '{"active":1,"not_subscribed":2}'::jsonb
+  then raise exception 'Signup report must include customers and exclude admin/support consistently'; end if;
+end $$;
+rollback;
+
 set role anon;
 do $$ begin
   begin
@@ -84,7 +107,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
 do $$ begin
   if (select count(*) from public.m5_user_directory('test customer', 'guardian', 'active', 1)) <> 1
     or (public.m5_active_subscription_mix() ->> 'guardian')::integer is distinct from 1
-    or public.m5_signup_count(7) is distinct from 3 then
+    or public.m5_signup_count(7) is distinct from 1 then
     raise exception 'Unexpected directory or subscription summary';
   end if;
   begin

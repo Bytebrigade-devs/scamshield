@@ -45,7 +45,7 @@ All four tables enable RLS and revoke direct access from anonymous, authenticate
 
 | Metric | Source and meaning |
 | --- | --- |
-| Signups | Count all registered Auth accounts created in the selected Asia/Colombo calendar-day window, including today through the request time. Five-day buckets, plus a shorter last bucket when needed. Status groups use current recorded subscription status. |
+| Signups | Registered customer accounts (staff excluded) created in the selected Asia/Colombo calendar-day window, including today through the request time. Five-day buckets, plus a shorter last bucket when needed. Status groups use current recorded subscription status. Both signup functions exclude only normalized admin and support roles from Auth app metadata. Accounts with missing metadata or a missing role are included. Test accounts without an excluded staff role are included. |
 | Active subscriptions and estimated revenue | `subscriptions`, currently active and within original dates. Monthly list price multiplied by active count, independent of real or simulated charges. |
 | Simulated billed totals | Sum and count of succeeded, simulated LKR rows in `subscription_payments`. Missing ledger is unavailable. |
 | Checker | Count retained `scam_checks` in the selected window with groups by `category_id` and `analysis_status`. Queries use only those fields and `created_at`. Reason, highlights, findings excerpts and history snippets are never selected by M5. Retained counts may differ from lifetime activity. |
@@ -68,7 +68,7 @@ Before any approved application, make a backup and review Auth claims, existing 
 
 ## Migration tracking and repeat execution
 
-Treat the ten applied files and their recorded SHA256 hashes as immutable. On shared-dev, verify the steward's ledger and skip 0001–0010. Apply each approved corrective file once in order and record its filename, checksum, target, timestamp and outcome. On a fresh database, install the prerequisite M2 schema first, then apply 0001 through the latest approved migration exactly once. Migrations 0008, 0009 and 0010 contain plain CREATE statements and can fail on a second run. A corrective migration does not make those files rerunnable. If the applied state is unclear after a failure, inspect the migration history, object signatures and constraints before proceeding. Do not replay a successful migration or drop objects to clear duplicate errors. Rebuild a disposable local database from scratch when testing a full reinstall.
+Treat the ten applied files and their recorded SHA256 hashes as immutable. On shared-dev, verify the steward's ledger and skip 0001–0010. Apply each approved corrective file once in order and record its filename, checksum, target, timestamp and outcome. On a fresh database, install the prerequisite M2 schema first, then apply 0001 through the latest approved migration exactly once. Migrations 0008, 0009, 0010 and 0013 are apply-once files. Their plain CREATE statements can fail on a second run. A corrective migration does not make those files rerunnable. If the applied state is unclear after a failure, inspect the migration history, object signatures and constraints before proceeding. Do not replay a successful migration or drop objects to clear duplicate errors. Rebuild a disposable local database from scratch when testing a full reinstall.
 
 ## Proposed expired-suspension recovery
 
@@ -94,7 +94,7 @@ The sample rolls back by default. For a separately authorized recovery, confirm 
 
 ## Positive-path verification for the steward
 
-Keep the deployed backend mode disabled. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
+Keep `NEXT_PUBLIC_M5_MODE=backend` disabled on shared deployment until the steward applies and verifies 0011–0013. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
 
 1. Prepare one approved admin and one approved support account, with roles assigned through the controlled Auth Admin workflow. Verify each account signs in and the other role's privileges are absent.
 2. As both roles, open the directory and search for the two approved accounts. Verify rows contain only the approved projection. Confirm support cannot export.

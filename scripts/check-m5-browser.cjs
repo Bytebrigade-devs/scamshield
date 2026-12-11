@@ -277,10 +277,11 @@ async function run() {
 
     await page.goto(`${appUrl}/admin`);
     await expect(page.getByText("LKR 990", { exact: true })).toBeVisible();
-    await expect(page.getByText("All registered accounts created in the last 30 Sri Lanka calendar days")).toBeVisible();
+    await expect(page.getByText("Registered customer accounts (staff excluded)", { exact: true })).toBeVisible();
+    await expect(page.getByText("Created in the last 30 Sri Lanka calendar days")).toBeVisible();
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^30$/ })).toBeVisible();
     await page.getByRole("main").getByRole("combobox").selectOption("Last 7 days");
-    await expect(page.getByText("All registered accounts created in the last 7 Sri Lanka calendar days")).toBeVisible();
+    await expect(page.getByText("Created in the last 7 Sri Lanka calendar days")).toBeVisible();
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /^7$/ })).toBeVisible();
     await expect(page.getByText("Open support requests", { exact: true }).locator("..").getByText("5", { exact: true })).toBeVisible();
 

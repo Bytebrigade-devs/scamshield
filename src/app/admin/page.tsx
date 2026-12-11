@@ -177,14 +177,14 @@ export default function AdminOverviewPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Signups */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-sm font-medium text-slate-600">Signups</div>
+          <div className="text-sm font-medium text-slate-600">{useBackend ? "Registered customer accounts (staff excluded)" : "Signups"}</div>
           <div className="text-3xl font-bold text-slate-900 mt-2" aria-live="polite">
             {useBackend
               ? (report ? integer.format(report.signupCount) : signupMessage)
               : "120"}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {useBackend ? `All registered accounts created in the last ${days} Sri Lanka calendar days` : "Synthetic total for the period"}
+            {useBackend ? `Created in the last ${days} Sri Lanka calendar days` : "Synthetic total for the period"}
           </div>
         </div>
 
@@ -264,7 +264,7 @@ export default function AdminOverviewPage() {
               })}
             </div>
             <div className="flex justify-between text-[11px] text-slate-500 mt-2 px-1">
-              {initialSignupsOverTime.map((item) => (
+              {signupBars.map((item) => (
                 <span key={item.period} className="truncate text-center">
                   {item.period}
                 </span>

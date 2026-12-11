@@ -48,13 +48,13 @@ async function report(request: NextRequest, exporting: boolean) {
       ["Report", "Group", "Start", "End / As of", "Count", "Monthly list price (LKR)", "Estimate (LKR)", "Basis"],
       [
         ["Signups total", `Last ${days} days`, signups.buckets[0]?.startAt ?? "", signups.asOf,
-          String(signups.signupCount), "", "", "All registered accounts · Asia/Colombo"],
+          String(signups.signupCount), "", "", "Registered customer accounts (staff excluded) · Asia/Colombo"],
         ...signups.buckets.map((bucket) => [
-          "Signup period", "", bucket.startAt, bucket.endAt, String(bucket.count), "", "", "All registered accounts · Asia/Colombo",
+          "Signup period", "", bucket.startAt, bucket.endAt, String(bucket.count), "", "", "Registered customer accounts (staff excluded) · Asia/Colombo",
         ]),
         ...Object.entries(signups.statuses).map(([status, count]) => [
           "Signups by current subscription status", status, signups.buckets[0]?.startAt ?? "", signups.asOf,
-          String(count), "", "", "Current recorded status",
+          String(count), "", "", "Registered customer accounts (staff excluded) · current recorded status",
         ]),
         ...subscriptions,
         ["Estimated monthly revenue", "Total", "", signups.asOf, "", "",

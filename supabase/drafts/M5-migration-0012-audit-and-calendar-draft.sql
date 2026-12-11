@@ -95,6 +95,7 @@ begin
     select count(*) from auth.users as account
     where account.created_at >= ((date_trunc('day', now() at time zone 'Asia/Colombo') - make_interval(days => p_days - 1)) at time zone 'Asia/Colombo')
       and account.created_at <= now()
+      and coalesce(lower(btrim(account.raw_app_meta_data ->> 'role')), '') not in ('admin', 'support')
   );
 end;
 $$;
@@ -130,6 +131,7 @@ begin
       from auth.users as account
       left join public.subscriptions as subscription on subscription.user_id = account.id
       where account.created_at >= range_start and account.created_at <= now()
+        and coalesce(lower(btrim(account.raw_app_meta_data ->> 'role')), '') not in ('admin', 'support')
     ), buckets as (
       select sequence.bucket,
         range_start + make_interval(hours => sequence.bucket * 120) as start_at,

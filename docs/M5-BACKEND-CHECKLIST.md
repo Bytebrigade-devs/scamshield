@@ -104,7 +104,9 @@ The shared-dev project is also the deployed database. The steward reports 0001â€
 
 ### 8 December migration follow-up
 
-- M5-02 and M5-05 report all registered accounts and use Sri Lanka calendar days where a dashboard day range is selected. Funnel data still needs its own contract.
+- M5-02 and M5-05 report registered customer accounts (staff excluded) and use Sri Lanka calendar days where a dashboard day range is selected. Funnel data still needs its own contract.
 - M5-09 adds the proposed owner-only recovery for expired suspensions. It does not extend or restore paid access. M5-10 and M5-11 restrict full audit reads and exports to admins in proposed 0012 and in the app.
 - M5-12 hides the priority filter and preserves ticket-owner and message deletion cascades pending the retention decision. Proposed 0011 clears deleted assignees while preserving tickets owned by other users.
 - M5-17 now diagrams only implemented M5 tables and marks the proposed FK change. The steward handoff includes the two-account positive-path checklist and immutable migration ledger procedure.
+
+- The signup filter excludes only admin and support roles. Missing role metadata and ordinary test accounts remain eligible. Migration 0013 is apply-once. Keep backend mode disabled on shared deployment until the steward applies and verifies 0011â€“0013.
