@@ -30,7 +30,7 @@ export function VaultShell({ children }: { children: ReactNode }) {
       </nav>
       <div className="nav-divider" /><p className="nav-caption">Password vault</p>
       <nav aria-label="Vault navigation" className="section-nav">{sections.map(({ href, label, Icon }) => {
-        const active = href === "/vault" ? pathname === href || pathname.startsWith("/vault/login") || pathname === "/vault/new" : pathname.startsWith(href);
+        const active = href === "/vault" ? pathname === href || pathname?.startsWith("/vault/login") || pathname === "/vault/new" : pathname?.startsWith(href);
         return <Link key={href} href={locked ? "/vault/locked" : href} aria-current={active ? "page" : undefined} onClick={() => setMenu(false)}><Icon size={19} strokeWidth={1.7} />{label}</Link>;
       })}</nav>
       <div className="sidebar-bottom"><Button variant="secondary" onClick={() => { setMenu(false); vault.lock(); }} disabled={locked}><LockKeyhole size={16} />{locked ? "Vault locked" : "Lock vault"}</Button><p>Auto-lock after 5 min of inactivity</p></div>

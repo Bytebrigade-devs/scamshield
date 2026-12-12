@@ -54,7 +54,7 @@ export default function AdminSidebar() {
             const isActive =
               item.href === "/admin"
                 ? pathname === "/admin"
-                : pathname.startsWith(item.href);
+                : pathname?.startsWith(item.href) ?? false;
             const Icon = item.icon;
 
             return (

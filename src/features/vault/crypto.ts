@@ -9,6 +9,7 @@ export type EncryptedVaultPayload = {
   iterations: number;
   keyVersion: 1;
 };
+export type VaultAadContext = { ownerId: string; recordId: string };
 
 const KDF_ITERATIONS = 600_000;
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -72,6 +73,11 @@ async function deriveKey(passphrase: string, salt: Uint8Array, iterations: numbe
   );
 }
 
+function associatedData(context: VaultAadContext): Uint8Array {
+  if (!context.ownerId || !context.recordId) throw new Error("Vault encryption context is missing.");
+  return encoder.encode(`scamshield-vault-v1\0${context.ownerId}\0${context.recordId}`);
+}
+
 /** Derive and keep this key in memory only. Clear references on vault lock. */
 export async function createVaultKey(passphrase: string): Promise<{ key: CryptoKey; salt: string }> {
   const crypto = requireCrypto();
@@ -83,13 +89,13 @@ export async function unlockVaultKey(passphrase: string, salt: string): Promise<
   return deriveKey(passphrase, fromBase64(salt), KDF_ITERATIONS);
 }
 
-export async function encryptVaultPayload(key: CryptoKey, value: unknown, salt: string): Promise<EncryptedVaultPayload> {
+export async function encryptVaultPayload(key: CryptoKey, value: unknown, salt: string, context: VaultAadContext): Promise<EncryptedVaultPayload> {
   const crypto = requireCrypto();
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const cleartext = encoder.encode(JSON.stringify(value));
   let encrypted: ArrayBuffer;
   try {
-    encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cleartext);
+    encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: toArrayBuffer(associatedData(context)) }, key, cleartext);
   } finally {
     cleartext.fill(0);
   }
@@ -103,12 +109,12 @@ export async function encryptVaultPayload(key: CryptoKey, value: unknown, salt: 
   };
 }
 
-export async function decryptVaultPayload<T>(key: CryptoKey, payload: EncryptedVaultPayload): Promise<T> {
+export async function decryptVaultPayload<T>(key: CryptoKey, payload: EncryptedVaultPayload, context: VaultAadContext): Promise<T> {
   if (payload.keyVersion !== 1 || payload.kdf !== "PBKDF2-SHA-256" || payload.iterations !== KDF_ITERATIONS) {
     throw new Error("This vault encryption version is not supported.");
   }
   const cleartext = await requireCrypto().subtle.decrypt(
-    { name: "AES-GCM", iv: toArrayBuffer(fromBase64(payload.nonce)) },
+    { name: "AES-GCM", iv: toArrayBuffer(fromBase64(payload.nonce)), additionalData: toArrayBuffer(associatedData(context)) },
     key,
     toArrayBuffer(fromBase64(payload.ciphertext)),
   );

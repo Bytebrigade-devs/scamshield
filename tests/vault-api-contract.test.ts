@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isEncryptedVaultItemInput, toVaultItemInsert, toVaultItemUpdate } from "../src/features/vault/api-contract.ts";
+import { isEncryptedVaultItemInput, isVaultMetaInput, toVaultItemInsert, toVaultItemUpdate, toVaultMetaInsert } from "../src/features/vault/api-contract.ts";
 
 const input = {
   id: "c2a3f728-0e7e-4ed6-94ed-0b6099ae05fc",
@@ -47,4 +47,18 @@ test("payload validation rejects database-only names, invalid ids and unsupporte
   assert.equal(isEncryptedVaultItemInput({ ...input, iterations: 100_000 }), false);
   assert.equal(isEncryptedVaultItemInput(input, "00000000-0000-4000-8000-000000000000"), false);
   assert.equal(isEncryptedVaultItemInput({ ...input, password: "plaintext must not be accepted" }), false);
+  assert.equal(isEncryptedVaultItemInput({ ...input, owner_id: "attacker-user-id" }), false);
+});
+
+test("vault metadata contract binds its owner from the verified server identity", () => {
+  const setup = { salt: input.salt, verifier: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHA==", verifierNonce: input.nonce, keyVersion: 1 as const };
+  assert.equal(isVaultMetaInput(setup), true);
+  assert.equal(isVaultMetaInput({ ...setup, owner_id: "attacker-user-id" }), false);
+  assert.deepEqual(toVaultMetaInsert(setup, "verified-user-id"), {
+    owner_id: "verified-user-id",
+    vault_salt: setup.salt,
+    verifier: setup.verifier,
+    verifier_nonce: setup.verifierNonce,
+    key_version: 1,
+  });
 });

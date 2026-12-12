@@ -30,7 +30,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [generatedDraft, setGeneratedDraft] = useState("");
   const keyRef = useRef<CryptoKey | null>(null);
   const saltRef = useRef<string | null>(null);
-  const hasPersistedItems = useRef(false);
+  const vaultExists = useRef(false);
   const persistedIds = useRef(new Set<string>());
   const copiedValue = useRef<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,14 +59,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const loadState = useCallback(async () => {
     try {
-      const { itemCount } = await vaultBackend.inspect();
+      const { exists } = await vaultBackend.inspect();
       clearVault();
-      hasPersistedItems.current = itemCount > 0;
+      vaultExists.current = exists;
       setBackendError("");
-      setBackendStatus(itemCount ? "locked" : "setup");
+      setBackendStatus(exists ? "locked" : "setup");
     } catch (error) {
       clearVault();
-      hasPersistedItems.current = false;
+      vaultExists.current = false;
       const message = error instanceof Error ? error.message : "Vault service is unavailable.";
       setBackendError(message);
       setBackendStatus(message.includes("Sign in") ? "signed-out" : "unavailable");
@@ -76,30 +76,37 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     let unsubscribe: (() => void) | undefined;
-    try {
-      const supabase = getSupabase();
-      supabase.auth.getSession().then(({ data: sessionData, error }) => {
+    const initialize = async () => {
+      try {
+        const supabase = getSupabase();
+        const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+          if (!mounted) return;
+          if (!session) {
+            clearVault();
+            vaultExists.current = false;
+            setBackendStatus("signed-out");
+          } else if (event === "SIGNED_IN") {
+            setTimeout(() => { if (mounted) void loadState(); }, 0);
+          }
+        });
+        unsubscribe = () => subscription.subscription.unsubscribe();
+        const { data: sessionData, error } = await supabase.auth.getSession();
         if (!mounted) return;
         if (error || !sessionData.session) {
           clearVault();
-          hasPersistedItems.current = false;
+          vaultExists.current = false;
           setBackendStatus("signed-out");
           return;
         }
         void loadState();
-      }).catch(() => {
-        if (mounted) { setBackendError("Account sign-in could not be checked."); setBackendStatus("signed-out"); }
-      });
-      const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
-        if (!mounted) return;
-        if (!session) { clearVault(); hasPersistedItems.current = false; setBackendStatus("signed-out"); }
-        else if (event === "SIGNED_IN") setTimeout(() => { if (mounted) void loadState(); }, 0);
-      });
-      unsubscribe = () => subscription.subscription.unsubscribe();
-    } catch (error) {
-      setBackendError(error instanceof Error ? error.message : "Supabase is not configured.");
-      setBackendStatus("unavailable");
-    }
+      } catch (error) {
+        if (mounted) {
+          setBackendError(error instanceof Error ? error.message : "Supabase is not configured.");
+          setBackendStatus("unavailable");
+        }
+      }
+    };
+    void Promise.resolve().then(initialize);
     return () => { mounted = false; unsubscribe?.(); };
   }, [clearVault, loadState]);
 
@@ -112,11 +119,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const stored = { kind, value } as StoredItem;
     if (persistedIds.current.has(id)) await vaultBackend.update(keyRef.current, saltRef.current, id, stored);
     else { await vaultBackend.create(keyRef.current, saltRef.current, stored, id); persistedIds.current.add(id); }
-    hasPersistedItems.current = true;
+    vaultExists.current = true;
   }, [backendStatus]);
 
   const lock = useCallback(() => {
-    const nextStatus = hasPersistedItems.current ? "locked" : "setup";
+    const nextStatus = vaultExists.current ? "locked" : "setup";
     clearVault();
     setBackendStatus(nextStatus);
     setToast("");
@@ -126,11 +133,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const setupVault = useCallback(async (passphrase: string) => {
     try {
       const inspected = await vaultBackend.inspect();
-      if (inspected.itemCount) { setBackendStatus("locked"); throw new Error("A vault already exists. Unlock it instead."); }
+      if (inspected.exists) { vaultExists.current = true; setBackendStatus("locked"); throw new Error("A vault already exists. Unlock it instead."); }
       const { key, salt } = await vaultBackend.setup(passphrase);
       keyRef.current = key;
       saltRef.current = salt;
-      hasPersistedItems.current = false;
+      vaultExists.current = true;
       persistedIds.current.clear();
       setData(emptyData());
       setBackendError("");
@@ -138,6 +145,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       router.replace("/vault");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Vault setup failed.";
+      try {
+        const current = await vaultBackend.inspect();
+        if (current.exists) { vaultExists.current = true; setBackendStatus("locked"); }
+      } catch { /* Keep the original setup error visible. */ }
       setBackendError(message);
       throw error;
     }
@@ -156,16 +167,17 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       }
       keyRef.current = result.key;
       saltRef.current = result.salt;
-      hasPersistedItems.current = result.records.length > 0;
+      vaultExists.current = true;
       setData(next);
       setBackendError("");
       setBackendStatus("unlocked");
       router.replace("/vault");
-    } catch {
+    } catch (cause) {
       clearVault();
-      setBackendError("The passphrase was incorrect or the vault data could not be opened.");
+      const message = cause instanceof Error ? cause.message : "The vault could not be opened.";
+      setBackendError(message);
       setBackendStatus("locked");
-      throw new Error("The passphrase was incorrect or the vault data could not be opened.");
+      throw cause instanceof Error ? cause : new Error(message);
     }
   }, [clearVault, router]);
 
@@ -173,9 +185,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (backendStatus !== "unlocked") return;
     let timeout: ReturnType<typeof setTimeout>;
     const reset = () => { clearTimeout(timeout); timeout = setTimeout(lock, 5 * 60 * 1000); };
+    const lockWhenHidden = () => { if (document.visibilityState === "hidden") lock(); };
     reset(); const events = ["pointerdown", "keydown", "scroll"] as const;
     events.forEach(event => window.addEventListener(event, reset, { passive: true }));
-    return () => { clearTimeout(timeout); events.forEach(event => window.removeEventListener(event, reset)); };
+    document.addEventListener("visibilitychange", lockWhenHidden);
+    return () => { clearTimeout(timeout); events.forEach(event => window.removeEventListener(event, reset)); document.removeEventListener("visibilitychange", lockWhenHidden); };
   }, [backendStatus, lock]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(""), 5000); return () => clearTimeout(id); }, [toast]);
   useEffect(() => () => { void clearCopiedValue(); }, [clearCopiedValue]);
@@ -185,7 +199,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     folderName: id => data.folders.find(folder => folder.id === id)?.name ?? "Unfiled",
     async saveLogin(login) { await persist("login", login, login.id); setData(old => ({ ...old, logins: old.logins.some(item => item.id === login.id) ? old.logins.map(item => item.id === login.id ? login : item) : [login, ...old.logins] })); record("Login saved", "login"); },
     async saveNote(note) { await persist("note", note, note.id); setData(old => ({ ...old, notes: old.notes.some(item => item.id === note.id) ? old.notes.map(item => item.id === note.id ? note : item) : [note, ...old.notes] })); record("Secure note saved", "note"); },
-    async deleteItems(ids) { await Promise.all(ids.filter(id => persistedIds.current.has(id)).map(id => vaultBackend.remove(id))); ids.forEach(id => persistedIds.current.delete(id)); hasPersistedItems.current = persistedIds.current.size > 0; setData(old => ({ ...old, logins: old.logins.filter(item => !ids.includes(item.id)), notes: old.notes.filter(item => !ids.includes(item.id)) })); record(`${ids.length} ${ids.length === 1 ? "item" : "items"} deleted`, "login"); },
+    async deleteItems(ids) { await Promise.all(ids.filter(id => persistedIds.current.has(id)).map(id => vaultBackend.remove(id))); ids.forEach(id => persistedIds.current.delete(id)); setData(old => ({ ...old, logins: old.logins.filter(item => !ids.includes(item.id)), notes: old.notes.filter(item => !ids.includes(item.id)) })); record(`${ids.length} ${ids.length === 1 ? "item" : "items"} deleted`, "login"); },
     async moveItems(ids, folderId) {
       const logins = data.logins.filter(item => ids.includes(item.id)).map(item => ({ ...item, folderId }));
       const notes = data.notes.filter(item => ids.includes(item.id)).map(item => ({ ...item, folderId }));
@@ -200,7 +214,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       await Promise.all([...movedLogins.map(item => persist("login", item, item.id)), ...movedNotes.map(item => persist("note", item, item.id))]);
       const logins = removeFolder(data.logins, id); const notes = removeFolder(data.notes, id);
       if (persistedIds.current.has(id)) { await vaultBackend.remove(id); persistedIds.current.delete(id); }
-      hasPersistedItems.current = persistedIds.current.size > 0;
       setData(old => ({ ...old, folders: old.folders.filter(folder => folder.id !== id), logins, notes })); record("Folder deleted", "folder", "Items moved to Unfiled");
     },
     async toggleFavorite(id) { const login = data.logins.find(item => item.id === id); if (!login) return; const updated = { ...login, favorite: !login.favorite }; await persist("login", updated, id); setData(old => ({ ...old, logins: old.logins.map(item => item.id === id ? updated : item) })); },

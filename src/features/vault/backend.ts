@@ -3,6 +3,7 @@
 import { getSupabase } from "@/lib/supabase";
 import { createVaultKey, decryptVaultPayload, encryptVaultPayload, unlockVaultKey, type EncryptedVaultPayload } from "./crypto";
 
+type VaultSession = { accessToken: string; ownerId: string };
 type CipherRow = {
   id: string;
   ciphertext: string;
@@ -14,17 +15,27 @@ type CipherRow = {
   created_at: string;
   updated_at: string;
 };
+type VaultMeta = { salt: string; verifier: string; verifierNonce: string; keyVersion: 1 };
 const PAGE_SIZE = 100;
+const VERIFIER_RECORD_ID = "vault-meta-verifier-v1";
+const VERIFIER_TEXT = "SCAMSHIELD-VAULT-VERIFIER-V1";
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function currentSession(): Promise<VaultSession> {
   const { data, error } = await getSupabase().auth.getSession();
-  if (error || !data.session?.access_token) throw new Error("Sign in to your ScamShield account first.");
+  if (error || !data.session?.access_token || !data.session.user.id) {
+    throw new Error("Sign in to your ScamShield account first.");
+  }
+  return { accessToken: data.session.access_token, ownerId: data.session.user.id };
+}
+
+async function request<T>(url: string, init?: RequestInit, session?: VaultSession): Promise<T> {
+  const current = session ?? await currentSession();
   const response = await fetch(url, {
     ...init,
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${data.session.access_token}`,
+      Authorization: `Bearer ${current.accessToken}`,
       ...init?.headers,
     },
   });
@@ -36,15 +47,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-/** Read every page in stable id order so a large vault is never silently truncated. */
-async function fetchCipherRows(): Promise<CipherRow[]> {
+/** Read every page for one authenticated account without silently truncating a vault. */
+async function fetchCipherRows(session: VaultSession): Promise<CipherRow[]> {
   const rows: CipherRow[] = [];
   let cursor: string | null = null;
   const seenCursors = new Set<string>();
 
   while (true) {
     const query = cursor ? `?after=${encodeURIComponent(cursor)}` : "";
-    const page = await request<{ items: CipherRow[]; nextCursor: string | null }>(`/api/vault/items${query}`);
+    const page: { items: CipherRow[]; nextCursor: string | null } = await request(
+      `/api/vault/items${query}`,
+      undefined,
+      session,
+    );
     if (!Array.isArray(page.items) || (page.nextCursor !== null && typeof page.nextCursor !== "string")) {
       throw new Error("Vault service returned an invalid page.");
     }
@@ -58,52 +73,95 @@ async function fetchCipherRows(): Promise<CipherRow[]> {
   }
 }
 
-/** Encrypted item repository. Caller must hold the unlocked key only in memory. */
+function encryptedRowPayload(item: CipherRow): EncryptedVaultPayload {
+  return {
+    ciphertext: item.ciphertext,
+    nonce: item.nonce,
+    salt: item.vault_salt,
+    kdf: item.kdf,
+    iterations: item.kdf_iterations,
+    keyVersion: item.key_version,
+  };
+}
+
+/** Encrypted item repository. The owner used for AAD is the live session subject. */
 export const vaultBackend = {
-  async inspect(): Promise<{ salt: string | null; itemCount: number }> {
-    const items = await fetchCipherRows();
-    if (!items.length) return { salt: null, itemCount: 0 };
-    const salts = new Set(items.map((item) => item.vault_salt));
-    if (salts.size !== 1) throw new Error("Vault records use different encryption settings. Please contact support.");
-    return { salt: items[0].vault_salt, itemCount: items.length };
+  async inspect(): Promise<{ exists: boolean }> {
+    const result = await request<{ metadata: VaultMeta | null }>("/api/vault/meta");
+    if (!result || !("metadata" in result)) throw new Error("Vault service returned invalid metadata.");
+    const { metadata } = result;
+    return { exists: metadata !== null };
   },
 
-  async unlock<T>(passphrase: string): Promise<{ key: CryptoKey; salt: string; records: Array<{ id: string; value: T }> }> {
-    const items = await fetchCipherRows();
-    if (!items.length) throw new Error("This vault has no saved items yet. Set up a new vault first.");
-    const salts = new Set(items.map((item) => item.vault_salt));
-    if (salts.size !== 1) throw new Error("Vault records use different encryption settings. Please contact support.");
-    const salt = items[0].vault_salt;
-    const key = await unlockVaultKey(passphrase, salt);
-    const records = await Promise.all(items.map(async (item) => ({
-      id: item.id,
-      value: await decryptVaultPayload<T>(key, {
-        ciphertext: item.ciphertext,
-        nonce: item.nonce,
-        salt: item.vault_salt,
-        kdf: item.kdf,
-        iterations: item.kdf_iterations,
-        keyVersion: item.key_version,
-      }),
-    })));
-    return { key, salt, records };
+  async unlock<T>(passphrase: string): Promise<{ key: CryptoKey; salt: string; records: Array<{ id: string; value: T; createdAt: string; updatedAt: string }> }> {
+    const session = await currentSession();
+    const { metadata } = await request<{ metadata: VaultMeta | null }>("/api/vault/meta", undefined, session);
+    if (!metadata) throw new Error("No vault is set up for this account. Create one first.");
+    if (metadata.keyVersion !== 1) throw new Error("This vault version is not supported.");
+
+    const key = await unlockVaultKey(passphrase, metadata.salt);
+    let proof: string;
+    try {
+      proof = await decryptVaultPayload<string>(key, {
+        ciphertext: metadata.verifier,
+        nonce: metadata.verifierNonce,
+        salt: metadata.salt,
+        kdf: "PBKDF2-SHA-256",
+        iterations: 600_000,
+        keyVersion: metadata.keyVersion,
+      }, { ownerId: session.ownerId, recordId: VERIFIER_RECORD_ID });
+    } catch {
+      throw new Error("Incorrect vault passphrase.");
+    }
+    if (proof !== VERIFIER_TEXT) throw new Error("Incorrect vault passphrase.");
+
+    const items = await fetchCipherRows(session);
+    if (items.some((item) => item.vault_salt !== metadata.salt)) {
+      throw new Error("Saved items do not match this vault's encryption settings.");
+    }
+    try {
+      const records = await Promise.all(items.map(async (item) => ({
+        id: item.id,
+        value: await decryptVaultPayload<T>(key, encryptedRowPayload(item), {
+          ownerId: session.ownerId,
+          recordId: item.id,
+        }),
+        createdAt: item.created_at,
+        updatedAt: item.updated_at,
+      })));
+      return { key, salt: metadata.salt, records };
+    } catch {
+      throw new Error("The passphrase was verified, but a saved vault item could not be opened.");
+    }
   },
 
   async setup(passphrase: string) {
-    return createVaultKey(passphrase);
+    const session = await currentSession();
+    const { key, salt } = await createVaultKey(passphrase);
+    const verifier = await encryptVaultPayload(key, VERIFIER_TEXT, salt, {
+      ownerId: session.ownerId,
+      recordId: VERIFIER_RECORD_ID,
+    });
+    await request("/api/vault/meta", {
+      method: "POST",
+      body: JSON.stringify({
+        salt,
+        verifier: verifier.ciphertext,
+        verifierNonce: verifier.nonce,
+        keyVersion: verifier.keyVersion,
+      }),
+    }, session);
+    return { key, salt };
   },
 
   async list<T>(key: CryptoKey): Promise<Array<{ id: string; value: T; createdAt: string; updatedAt: string }>> {
-    const items = await fetchCipherRows();
+    const session = await currentSession();
+    const items = await fetchCipherRows(session);
     return Promise.all(items.map(async (item) => ({
       id: item.id,
-      value: await decryptVaultPayload<T>(key, {
-        ciphertext: item.ciphertext,
-        nonce: item.nonce,
-        salt: item.vault_salt,
-        kdf: item.kdf,
-        iterations: item.kdf_iterations,
-        keyVersion: item.key_version,
+      value: await decryptVaultPayload<T>(key, encryptedRowPayload(item), {
+        ownerId: session.ownerId,
+        recordId: item.id,
       }),
       createdAt: item.created_at,
       updatedAt: item.updated_at,
@@ -111,14 +169,16 @@ export const vaultBackend = {
   },
 
   async create<T>(key: CryptoKey, salt: string, value: T, id = crypto.randomUUID()): Promise<string> {
-    const encrypted = await encryptVaultPayload(key, value, salt);
-    await request("/api/vault/items", { method: "POST", body: JSON.stringify({ id, ...encrypted }) });
+    const session = await currentSession();
+    const encrypted = await encryptVaultPayload(key, value, salt, { ownerId: session.ownerId, recordId: id });
+    await request("/api/vault/items", { method: "POST", body: JSON.stringify({ id, ...encrypted }) }, session);
     return id;
   },
 
   async update<T>(key: CryptoKey, salt: string, id: string, value: T): Promise<void> {
-    const encrypted = await encryptVaultPayload(key, value, salt);
-    await request(`/api/vault/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ id, ...encrypted }) });
+    const session = await currentSession();
+    const encrypted = await encryptVaultPayload(key, value, salt, { ownerId: session.ownerId, recordId: id });
+    await request(`/api/vault/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ id, ...encrypted }) }, session);
   },
 
   async remove(id: string): Promise<void> {

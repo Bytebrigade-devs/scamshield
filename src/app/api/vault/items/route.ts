@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifiedUser } from "@/lib/subscription-server";
-import { isEncryptedVaultItemInput, toVaultItemInsert } from "@/features/vault/api-contract";
+import { createVaultItemPostHandler } from "@/features/vault/vault-item-post";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -65,18 +65,21 @@ export async function GET(request: Request) {
   return json({ items, nextCursor: rows.length === PAGE_SIZE ? rows[rows.length - 1].id : null });
 }
 
-/** Create an encrypted row. Plaintext fields are not accepted by this endpoint. */
-export async function POST(request: Request) {
+/** Create encrypted rows; the authenticated user id is the only owner source. */
+export const POST = createVaultItemPostHandler(async (request) => {
   const result = await authFor(request);
-  if (!result.auth) return result.response!;
+  if (!result.auth) return { response: result.response! };
   const auth = result.auth;
-  let body: unknown;
-  try { body = await request.json(); } catch { return fail("Invalid request body.", 400); }
-  if (!isEncryptedVaultItemInput(body)) return fail("Only a valid encrypted vault item can be saved.", 400);
-
-  const row = toVaultItemInsert(body, auth.user.id);
-  const { data, error } = await auth.db.from("vault_items").insert(row).select("id, owner_id").single();
-  if (error) return fail("Vault item could not be saved.", 502);
-  if (data.owner_id !== auth.user.id) return fail("Vault access could not be verified.", 502);
-  return json({ id: data.id }, 201);
-}
+  return {
+    auth: {
+      ownerId: auth.user.id,
+      async insert(row) {
+        const { data, error } = await auth.db.from("vault_items").insert(row).select("id, owner_id").single();
+        return {
+          data: data ? { id: data.id, ownerId: data.owner_id } : null,
+          error: error ? { code: error.code, details: error.details } : null,
+        };
+      },
+    },
+  };
+});
