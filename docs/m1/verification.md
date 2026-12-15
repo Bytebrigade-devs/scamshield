@@ -45,3 +45,19 @@ The old 29 October TS18047 blocker at `check-boundary.ts` 404/435/441 is **resol
 - Browser acceptance is explicitly deferred because the managed session's browser/current-URL and loopback restrictions remain unresolved. No alternate browser-control path was used. Proposed owner-run slot: **21 November 2026, before merge**; confirmation and results are still owed. Run the new exit-reminder test plus the M1 journey in a normal desktop browser; check Escape/focus restoration, touch exclusion, saved-progress behavior, 200% zoom, mobile/dark rendering and CSS isolation with `/vault` and `/checker`. This is an acceptance plan, not a completed review or booking.
 
 CI now conditionally runs M1 and M6 model suites when their files are present. Remote CI results and a successful frozen installation must be reviewed before describing this as fully verified on the current shared lockfile.
+
+## Main-sync and browser QA update — 16 December 2026
+
+Merged current `origin/main` (`8aab6f3`) into `feat/m1-landing-page`, resolving conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
+
+- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`).
+- **Automated checks after merge:**
+  - `pnpm test:m1`: **12 passed**, 0 failed
+  - `pnpm lint`: **Passed** (0 errors/warnings)
+  - `pnpm typecheck`: **Passed**
+  - `pnpm build`: **Passed** (Next `16.4.6` Webpack; all 6 M1 routes plus `/vault`, `/checker`, `/signup`, `/login`, `/pricing`, `/checkout`, `/account/subscription`, and API routes)
+  - Shared CI suites (`test:vault` 6/6, `test:m2` 6/6, `test:checker` 14/14, `test:subscription`, `test:recovery` 49/49, `test:profile` 18/18, `test:usage` 15/15, `test:profile-rls` 8/8): **All passed**
+- **Browser QA (Microsoft Edge `159.0.4402.55`):**
+  - `tests/browser/landing-exit.spec.ts`: **1 passed** (35.3s) — partial onboarding exit reminder dismisses once per marketing visit.
+  - Interactive walkthrough across `/`, `/onboarding`, `/benefits`, `/share`, `/privacy`, and `/signup-preview`: verified `?ref=demo7` attribution, required-answer validation error, Back answer preservation, desktop exit reminder Escape dismissal with focus restoration, touch-context exclusion (`hasTouch: true`), reload resume (`Welcome back`), `/signup-preview` handoff (`scamshield.m1.handoff.v1`), `/share` link copy state, `/privacy` clearing all five `scamshield.m1.*` keys, zero horizontal overflow at `1440x1000`, `390x844` (mobile), and `640x480` (200% zoom width), `[data-theme="dark"]` root token switching, and CSS isolation on `/vault` and `/checker`.
+  - Observed notes: browsers log a 404 for the absent root `/favicon.ico` on `/`, and `/checker` logs expected 401 responses on `/api/history` and `/api/subscription` when unauthenticated. Full assistive-technology screen-reader traversal remains unverified by automated tools.

@@ -6,6 +6,7 @@ on:
       - 'src/**'
       - 'public/**'
       - 'tests/**'
+      - 'scripts/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'eslint.config.mjs'
@@ -18,6 +19,7 @@ on:
       - 'src/**'
       - 'public/**'
       - 'tests/**'
+      - 'scripts/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'eslint.config.mjs'
@@ -54,10 +56,22 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
+      - name: Subscription tests
+        run: pnpm test:subscription
+      - name: Recovery code tests
+        run: pnpm test:recovery
+      - name: Profile read tests
+        run: pnpm test:profile
+      - name: Usage read tests
+        run: pnpm test:usage
+      - name: RLS probe expectations (offline)
+        run: pnpm test:profile-rls
       - name: Build
         run: pnpm build
       - name: Vault model test
         run: pnpm test:vault
+      - name: M2 OTP helper test
+        run: pnpm test:m2
       - name: Module 1 model and event tests
         if: ${{ hashFiles('tests/landing-model.test.ts') != '' }}
         run: pnpm test:m1
