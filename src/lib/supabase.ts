@@ -11,6 +11,17 @@ export function getSupabase(): SupabaseClient {
       throw new Error("Account service is not configured. Please contact the project administrator.");
     }
     client = createClient(url, key);
+    // Mirror the verified access token into a cookie so server middleware can
+    // authenticate admin requests. The cookie carries a token the server
+    // verifies with Supabase — never a claimed role.
+    client.auth.onAuthStateChange((_event, session) => {
+      const secure = window.location.protocol === "https:" ? "; Secure" : "";
+      if (session?.access_token) {
+        document.cookie = `scamshield_access_token=${session.access_token}; path=/; SameSite=Lax${secure}`;
+      } else {
+        document.cookie = `scamshield_access_token=; path=/; Max-Age=0; SameSite=Lax${secure}`;
+      }
+    });
   }
   return client;
 }

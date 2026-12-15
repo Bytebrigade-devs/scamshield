@@ -49,6 +49,12 @@ export interface M2SubscriptionDecision {
   status?: unknown;
   expiresAt?: unknown;
   limits?: unknown;
+  /**
+   * The M2 subscription row the decision was derived from (returned by `getSubscriptionContext`).
+   * M4 reads `started_at` from it as the paid monthly window's anchor (owner instruction, 1 Dec 2026).
+   * Absent → the calendar-month window, i.e. the behaviour of every earlier build.
+   */
+  subscription?: { started_at?: unknown; billing_cycle?: unknown; status?: unknown } | null;
 }
 
 export type M2OutcomeKind = 'unauthenticated' | 'unavailable' | 'denied' | 'allowed';
@@ -116,7 +122,18 @@ export function toEntitlementSnapshot(decision: M2SubscriptionDecision | null | 
   // A trial always maps even when the plan id is absent; M4's resolveAccess uses the trial allowance.
   const planId = planIdValue.length > 0 ? planIdValue : status === 'trial' ? 'trial' : '';
   if (planId.length === 0) return null;
-  return { subjectKey, planId, status, expiresAt };
+  // The plan's own start date anchors a paid monthly window. Read from the subscription row the route
+  // already holds; a malformed or absent value simply leaves the calendar-month window in place.
+  const allowanceStart = parseM2Expiry(decision.subscription?.started_at) ?? parseM2Expiry(
+    (decision as { startedAt?: unknown }).startedAt,
+  );
+  return {
+    subjectKey,
+    planId,
+    status,
+    expiresAt,
+    ...(allowanceStart === null ? {} : { allowanceStart }),
+  };
 }
 
 /** Translate one M2 decision into M4's route-level outcome (401 / 503 / denied / allowed). */

@@ -238,6 +238,13 @@ export interface PersistencePort {
     /** Closes a reconciliation's provider spend at a known amount; quota is already settled. */
     finalizeReconciliation(reservationId: string, actualSpend: number, now: number): boolean;
     reservationByRequestKey(requestKey: string): ReservationRecord | null;
+    /**
+     * How many of the subject's reservations were CREATED after `since` (epoch ms), counting
+     * every state — a released or failed check still started inside the window. Capped at `cap`
+     * so a burst guard only ever reads `cap` rows. Added for the cross-instance burst guard
+     * (L-04, 4 Dec 2026): the window must be shared, not per process.
+     */
+    countRecentReservations(subjectKey: string, since: number, cap: number): number;
     getBucket(key: QuotaBucketKey): QuotaBucket | null;
     /**
      * The subject's most recent bucket of one period kind, whatever its period start.
@@ -770,6 +777,17 @@ export function createInMemoryPersistence(): PersistencePort {
     return reservation ? { ...reservation } : null;
   }
 
+  function countRecentReservations(subjectKey: string, since: number, cap: number): number {
+    if (!Number.isFinite(since) || !Number.isFinite(cap) || cap <= 0) return 0;
+    let count = 0;
+    for (const reservation of reservations.values()) {
+      if (reservation.subjectKey !== subjectKey || reservation.createdAt <= since) continue;
+      count += 1;
+      if (count >= cap) return cap;
+    }
+    return count;
+  }
+
   function getBudgetBucket(key: BudgetBucketKey): BudgetBucket | null {
     const bucket = budgetBuckets.get(`${key.budgetKey}\u0000${key.periodStart}`);
     return bucket ? { ...bucket } : null;
@@ -872,6 +890,7 @@ export function createInMemoryPersistence(): PersistencePort {
       markReconciliationRequired,
       finalizeReconciliation,
       reservationByRequestKey,
+      countRecentReservations,
       getBucket: findQuotaBucket,
       latestBucket: (key) => {
         let latest: QuotaBucket | null = null;

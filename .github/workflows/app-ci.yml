@@ -58,6 +58,8 @@ jobs:
         run: pnpm typecheck
       - name: Subscription tests
         run: pnpm test:subscription
+      - name: Admin tests
+        run: pnpm test:admin
       - name: Recovery code tests
         run: pnpm test:recovery
       - name: Profile read tests

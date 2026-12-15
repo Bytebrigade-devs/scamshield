@@ -1,1 +1,31 @@
-* @Svishwa2004
+# Code owners — read by ruleset "protect-main" (require_code_owner_review = true).
+#
+# This file replaces the single-owner list that shipped on 22 October 2026
+# (`* @Svishwa2004`), which could not always be satisfied:
+#
+#   - GitHub never counts an author's own review, so any pull request authored by
+#     the sole code owner had no possible approver. #93 and #23 both needed the
+#     documented `--admin` route for exactly this reason.
+#   - With one owner, the rule also collapses into "the same person reviews
+#     everything", which is what §20/§21 of
+#     Management/PR-REQUIREMENTS-ALIGNMENT-REVIEW.md record as no independent
+#     review at all.
+#
+# Both active contributors are now default owners, so either can satisfy the rule
+# on a pull request authored by the other. Module-owner paths are narrowed to the
+# person who owns that surface. No workflow, code or protection rule changes —
+# only who is listed as a code owner.
+
+*                        @Svishwa2004 @Vish-Himaya
+
+# Shared surfaces keep the same pair: both modules touch these.
+/.github/                @Svishwa2004 @Vish-Himaya
+/package.json            @Svishwa2004 @Vish-Himaya
+/pnpm-lock.yaml          @Svishwa2004 @Vish-Himaya
+
+# Module-owner boundaries (M4's tree is byte-pinned — see .gitattributes).
+/src/lib/scam-checker/   @Svishwa2004
+/src/middleware.ts       @Svishwa2004
+/src/lib/admin/          @Vish-Himaya
+/src/app/admin/          @Vish-Himaya
+/src/lib/seed-data.ts    @Vish-Himaya

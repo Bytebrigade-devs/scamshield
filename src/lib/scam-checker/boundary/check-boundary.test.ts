@@ -251,6 +251,28 @@ test('resolveAccess: active, trial and cancelled-within-entitlement are allowed 
   assert.deepEqual(mixed, { allowed: true, allowance: PLAN_ALLOWANCES.aegis });
 });
 
+test('resolveAccess: a paid plan anchors its monthly window at the subscription start date (1 Dec 2026 rule)', () => {
+  const start = Date.UTC(2025, 9, 20, 13, 58); // 20 Oct 2025 — before the suite's fixed clock (NOW)
+  const anchored = resolveAccess({ ...GUARDIAN, allowanceStart: start }, NOW);
+  assert.deepEqual(anchored, {
+    allowed: true,
+    allowance: { ...PLAN_ALLOWANCES.guardian, monthlyAnchor: 'plan-start', anchorStart: start },
+  });
+
+  // A trial keeps its first-use anchor even if M2 also reports a start date.
+  const trial = resolveAccess(
+    { subjectKey: 'u', planId: 'guardian', status: 'trial', expiresAt: NOW + DAY_MS, allowanceStart: start },
+    NOW,
+  );
+  assert.deepEqual(trial, { allowed: true, allowance: PLAN_ALLOWANCES.trial });
+
+  // An anchor in the future or a malformed one is ignored rather than trusted.
+  const future = resolveAccess({ ...GUARDIAN, allowanceStart: NOW + DAY_MS }, NOW);
+  assert.deepEqual(future, { allowed: true, allowance: PLAN_ALLOWANCES.guardian });
+  const malformed = resolveAccess({ ...GUARDIAN, allowanceStart: Number.NaN }, NOW);
+  assert.deepEqual(malformed, { allowed: true, allowance: PLAN_ALLOWANCES.guardian });
+});
+
 test('resolveAccess: expired, cancelled-after-expiry, suspended, past-due, unverifiable and unknown-plan entitlements are blocked', () => {
   const cases: (EntitlementSnapshot | null)[] = [
     null, // missing/unverifiable session

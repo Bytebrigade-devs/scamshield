@@ -33,6 +33,7 @@
  * Runner: Node built-in `node --test` (zero dependencies) — M4-19/X-06 PROPOSED convention.
  */
 import { DEFAULT_LIMITS } from './check-boundary.ts';
+import { isAnchorInstant, planStartWindow } from './allowance-window.ts';
 import type { Allowance, UsageDenial, UsagePort, UsageSubject } from './check-boundary.ts';
 
 export interface InMemoryUsageOptions {
@@ -61,6 +62,13 @@ interface UsageRecord {
   monthAnchor: number | null;
   /** Latched window mode from the subject's most recent admission. */
   anchored: boolean;
+  /**
+   * `subscriptions.started_at` for a `monthlyAnchor: 'plan-start'` allowance (owner instruction,
+   * 1 Dec 2026); null when the caller's window is a calendar month or a first-use anchor.
+   */
+  planAnchor: number | null;
+  /** The anchored window start currently counted, so a new window resets exactly once. */
+  planWindowStart: number | null;
 }
 
 function monthKeyOf(now: number): string {
@@ -82,7 +90,16 @@ function rollAndCount(r: UsageRecord, now: number): void {
     r.dayKey = dayKeyOf(now);
     r.dayUsed = 0;
   }
-  if (r.anchored) {
+  // Paid plans: month steps from the subscription's start date (owner instruction, 1 Dec 2026).
+  // The anchor is latched per record, so a completion can roll the window without the allowance.
+  if (r.planAnchor !== null) {
+    const window = planStartWindow(r.planAnchor, now);
+    if (r.planWindowStart === null) r.planWindowStart = window.start;
+    else if (r.planWindowStart !== window.start) {
+      r.planWindowStart = window.start;
+      r.monthUsed = 0;
+    }
+  } else if (r.anchored) {
     if (r.monthAnchor === null) r.monthAnchor = now;
     else if (now - r.monthAnchor >= ANCHORED_MONTH_MS) {
       r.monthAnchor = now;
@@ -104,17 +121,22 @@ export function createInMemoryUsageStore(options: InMemoryUsageOptions = {}): Us
   const records = new Map<string, UsageRecord>();
 
   function recordFor(key: string, now: number, allowance: Allowance): UsageRecord {
+    const planAnchor = allowance.monthlyAnchor === 'plan-start' && isAnchorInstant(allowance.anchorStart)
+      ? allowance.anchorStart
+      : null;
     let r = records.get(key);
     if (r === undefined) {
       r = {
         monthKey: monthKeyOf(now), monthUsed: 0, dayKey: dayKeyOf(now), dayUsed: 0,
         burst: [], inFlight: 0, monthAnchor: null,
         anchored: allowance.monthlyAnchor === 'first-use',
+        planAnchor, planWindowStart: null,
       };
       records.set(key, r);
     }
     // The window mode is latched from the most recent admission's allowance.
     r.anchored = allowance.monthlyAnchor === 'first-use';
+    r.planAnchor = planAnchor;
     rollAndCount(r, now);
     return r;
   }
@@ -141,6 +163,7 @@ export function createInMemoryUsageStore(options: InMemoryUsageOptions = {}): Us
         r = {
           monthKey: monthKeyOf(now), monthUsed: 0, dayKey: dayKeyOf(now), dayUsed: 0,
           burst: [], inFlight: 0, monthAnchor: null, anchored: false,
+          planAnchor: null, planWindowStart: null,
         };
         records.set(subject.key, r);
       }

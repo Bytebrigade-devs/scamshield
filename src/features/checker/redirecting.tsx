@@ -34,7 +34,7 @@ export function Redirecting({ href, label }: { href: string; label: string }) {
         anywhere until a check is submitted.
       </p>
       <p>
-        <a className="button button--primary" href={href}>
+        <a className="btn" href={href}>
           Continue to {label}
         </a>
       </p>

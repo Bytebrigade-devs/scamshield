@@ -29,8 +29,27 @@ const escapeHtml = (value: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+/**
+ * The name used in the greeting, or an empty string when there is none.
+ *
+ * Callers pass a name they have already cleaned (`cleanProfileName` / `cleanName`: control and
+ * zero-width characters stripped, whitespace collapsed, length capped). It is trimmed and capped
+ * again here so the template cannot be handed an oversized string, and it is escaped only where it
+ * is rendered as HTML.
+ */
+function greetingName(name: string | null | undefined): string {
+  if (typeof name !== "string") return "";
+  return name.trim().slice(0, 40).trim();
+}
+
+/** "Hi Ada," when a name is known, "Hi there," otherwise. Body only — subject lines are unchanged. */
+function greetingLine(name: string | null | undefined): string {
+  const shown = greetingName(name);
+  return shown.length > 0 ? `Hi ${shown},` : "Hi there,";
+}
+
 /** One card, one heading, one paragraph of context, and a variable centre block. */
-function card(options: { heading: string; intro: string; centre: string; footnotes: string[] }): string {
+function card(options: { heading: string; intro: string; centre: string; footnotes: string[]; greeting?: string }): string {
   const notes = options.footnotes
     .map((note) => `<p style="margin:16px 0 0;font-size:14px;line-height:22px;color:#475569;">${note}</p>`)
     .join("\n                ");
@@ -51,6 +70,7 @@ function card(options: { heading: string; intro: string; centre: string; footnot
             <tr>
               <td style="padding:0 32px 32px;">
                 <h1 style="margin:0 0 16px;font-size:26px;line-height:34px;">${options.heading}</h1>
+                ${options.greeting ? `<p style="margin:0 0 8px;font-size:16px;line-height:25px;">${escapeHtml(options.greeting)}</p>` : ""}
                 <p style="margin:0 0 24px;font-size:16px;line-height:25px;color:#475569;">${options.intro}</p>
                 ${options.centre}
                 ${notes}
@@ -69,8 +89,9 @@ function card(options: { heading: string; intro: string; centre: string; footnot
  * Signup verification. `expiresLabel` is the already-formatted window ("5 minutes"), so this email
  * and the login screen always state the same number.
  */
-export function confirmationEmail(link: string, expiresLabel: string): AuthEmail {
+export function confirmationEmail(link: string, expiresLabel: string, firstName?: string | null): AuthEmail {
   const href = escapeHtml(link);
+  const greeting = greetingLine(firstName);
   const centre = `<table role="presentation" cellpadding="0" cellspacing="0">
                   <tr>
                     <td bgcolor="#0f766e" style="border-radius:12px;">
@@ -83,7 +104,9 @@ export function confirmationEmail(link: string, expiresLabel: string): AuthEmail
                 <p style="margin:8px 0 0;font-size:13px;line-height:20px;word-break:break-all;"><a href="${href}" style="color:#0f766e;">${href}</a></p>`;
   return {
     subject: "Confirm your ScamShield account",
-    text: `Welcome to ScamShield.
+    text: `${greeting}
+
+Welcome to ScamShield.
 
 Confirm your email address to finish creating your account:
 ${link}
@@ -93,6 +116,7 @@ This link expires in ${expiresLabel} and works once. After that, request a new o
 If you did not create this account, ignore this email and nothing is activated.`,
     html: card({
       heading: "Confirm your email",
+      greeting,
       intro: "Welcome to ScamShield. Confirm this address to finish creating your account.",
       centre,
       footnotes: [
@@ -107,17 +131,21 @@ If you did not create this account, ignore this email and nothing is activated.`
  * Password reset code. The code is digits only, but it is escaped anyway so a future change of code
  * alphabet cannot inject markup into the mail.
  */
-export function recoveryEmail(code: string, expiresLabel: string): AuthEmail {
+export function recoveryEmail(code: string, expiresLabel: string, firstName?: string | null): AuthEmail {
   const shown = escapeHtml(code);
+  const greeting = greetingLine(firstName);
   const centre = `<p style="margin:0;font-size:32px;line-height:40px;font-weight:bold;letter-spacing:6px;padding:16px 0;text-align:center;background-color:#f7f9fc;border:1px solid #dce4ed;border-radius:12px;color:#0f172a;">${shown}</p>
                 <p style="margin:24px 0 0;font-size:14px;line-height:22px;color:#475569;">This code expires in ${escapeHtml(expiresLabel)} and can be used once.</p>`;
   return {
     subject: "Your ScamShield password reset code",
-    text: `Your ScamShield password reset code is ${code}.
+    text: `${greeting}
+
+Your ScamShield password reset code is ${code}.
 
 Enter it on the reset page. It expires in ${expiresLabel} and can be used once. If you did not ask to reset your password, ignore this email - your password stays unchanged.`,
     html: card({
       heading: "Reset your password",
+      greeting,
       intro: "We received a request to reset your ScamShield password. Enter this code on the reset page to choose a new one.",
       centre,
       footnotes: [

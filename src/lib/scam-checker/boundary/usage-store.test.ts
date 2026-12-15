@@ -152,3 +152,28 @@ test('subjects are keyed independently — one user exhausting a quota never aff
   assert.notEqual(denialOf(store, GUARDIAN, NOW + 20 * MIN_MS), null);
   assert.equal(store.admitCheck({ key: 'user-2', allowance: GUARDIAN }, NOW + 20 * MIN_MS), null);
 });
+
+test('owner rule (1 Dec 2026): a paid monthly window runs from the plan start date, not the calendar month', () => {
+  // A plan activated 26 Nov 13:58Z with a 2-check monthly allowance, so a denial is observable.
+  const anchor = Date.UTC(2026, 10, 26, 13, 58);
+  const allowance = { monthly: 2, daily: 40, monthlyAnchor: 'plan-start' as const, anchorStart: anchor };
+  const store = createInMemoryUsageStore();
+
+  // 28 Nov and 1 December are DIFFERENT calendar months but the SAME plan window.
+  for (const at of [Date.UTC(2026, 10, 28, 10), Date.UTC(2026, 11, 1, 11)]) {
+    assert.equal(store.admitCheck({ key: 'user-1', allowance }, at), null);
+    store.recordCompletion({ key: 'user-1' }, at + 1_000);
+  }
+
+  // Still inside the window on 25 December: the two completions are gone, so the third is refused.
+  const inside = store.admitCheck({ key: 'user-1', allowance }, Date.UTC(2026, 11, 25, 23, 0));
+  assert.equal(inside?.reason, 'quota-monthly', 'a calendar-month rollover must not grant fresh quota');
+
+  // The boundary is 26 Dec 13:58Z; one millisecond before it the window is still full.
+  assert.equal(
+    store.admitCheck({ key: 'user-1', allowance }, Date.UTC(2026, 11, 26, 13, 57, 59, 999))?.reason,
+    'quota-monthly',
+  );
+  // At the boundary the window rolls and the allowance is fresh again.
+  assert.equal(store.admitCheck({ key: 'user-1', allowance }, Date.UTC(2026, 11, 26, 13, 58)), null);
+});

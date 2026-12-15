@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { demoSignOut, readDemo, resetDemo } from "@/lib/demo-store";
+import { allowanceWindowNote } from "@/lib/usage-copy";
 import { subscriptionRequest } from "@/lib/subscription-client";
 import { Subscription, PLANS, cycleLabel } from "@/lib/plans";
 import { evaluateEntitlement } from "@/lib/entitlement";
@@ -12,6 +13,9 @@ import { Field } from "@/components/ui/Field";
 import { DEMO_MODE } from "@/lib/m2-mode";
 import { Profile, profileRequest, updateProfileName } from "@/lib/profile-client";
 import { Usage, usageRequest } from "@/lib/usage-client";
+import { ActivityDigest } from "@/components/ActivityDigest";
+import { loadHistory, type ServerHistoryRow } from "@/features/checker/http";
+import { retentionDaysFor } from "@/lib/scam-checker/boundary/history-store";
 import type { WindowUsage } from "@/lib/usage-read";
 import { getSupabase } from "@/lib/supabase";
 
@@ -34,6 +38,9 @@ export default function SubscriptionPage() {
   const [nameError, setNameError] = useState("");
   const [usage, setUsage] = useState<Usage | null>(null);
   const [usageError, setUsageError] = useState("");
+  const [activity, setActivity] = useState<ServerHistoryRow[] | null>(null);
+  const [activityError, setActivityError] = useState("");
+  const [activityDenied, setActivityDenied] = useState(false);
   const [nowMs, setNowMs] = useState(0);
   const load = useCallback(async () => {
     setError("");
@@ -57,6 +64,13 @@ export default function SubscriptionPage() {
         // Same rule for the counters: the entitlement card stays usable even if the usage read fails.
         try { setUsage((await usageRequest()).usage); setUsageError(""); }
         catch (e) { setUsage(null); setUsageError(e instanceof Error ? e.message : "Your check usage is unavailable."); }
+        // M4-14: the digest reads the same own-row history the checker reads. A 401/403 means there is
+        // nothing this caller may see, so the card is not rendered at all; any other failure is reported
+        // honestly and never as zero counts.
+        const history = await loadHistory();
+        if (history.ok) { setActivity(history.entries); setActivityError(""); setActivityDenied(false); }
+        else if (history.status === 401 || history.status === 403) { setActivity(null); setActivityError(""); setActivityDenied(true); }
+        else { setActivity(null); setActivityError("Your activity is unavailable right now."); setActivityDenied(false); }
       }
     }
     catch (e) { setError(e instanceof Error ? e.message : "Subscription unavailable."); setAccess(null); setSub(null); setEmail(""); }
@@ -153,7 +167,7 @@ export default function SubscriptionPage() {
               ? `${access.limits.monthlyChecks} completed checks per month`
               : `${access.limits.trialTotalChecks} completed checks during your trial`}
             {", up to "}{access.limits.dailyChecks} per day.
-            {access.limits.trialTotalChecks === null && " Your monthly allowance starts with your first check."}
+            {allowanceWindowNote(access.limits)}
           </p>
           {usageError
             ? <p className="mt-2 text-sm text-muted">{usageError}</p>
@@ -179,6 +193,9 @@ export default function SubscriptionPage() {
       </div>
       {confirmCancel && <div className="mt-4 rounded-control border border-border-subtle p-4"><p>Cancel this entitlement? Access will continue until the expiry shown above. No refund or real payment occurs.</p><div className="mt-3 flex flex-wrap gap-3"><Button variant="danger" loading={busy} loadingLabel="Cancelling…" onClick={cancel}>Confirm cancellation</Button><Button variant="text" disabled={busy} onClick={() => setConfirmCancel(false)}>Keep plan</Button></div></div>}
     </Card>}
+    {!DEMO_MODE && !error && !activityDenied && (activityError
+      ? <Card className="mt-6"><h2 className="text-xl font-semibold">Your activity</h2><p className="mt-2 text-sm text-muted">{activityError}</p></Card>
+      : activity && <ActivityDigest entries={activity} retentionDays={sub ? retentionDaysFor(sub.billing_cycle === null ? "trial" : sub.plan) : null} nowMs={nowMs} />)}
     {DEMO_MODE && <details className="mt-6 rounded-card border border-border-subtle bg-surface p-5"><summary className="cursor-pointer font-semibold text-primary">Demo controls</summary><p className="mt-3 text-sm text-muted">Load a sample scenario for your presentation. New account clears the dummy plan so you can repeat signup, trial and payment.</p><div className="mt-4 flex flex-wrap gap-2">{([['new', 'New account'], ['active', 'Active plan'], ['trial', 'Trial account'], ['expired', 'Expired plan']] as const).map(([scenario, label]) => <Button key={scenario} variant="secondary" disabled={busy} onClick={() => void showScenario(scenario)}>{label}</Button>)}</div></details>}
     <Button variant="text" className="mt-6" disabled={busy} onClick={logout}>Log out</Button>
   </main>;
