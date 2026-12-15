@@ -74,6 +74,11 @@ export interface DurablePersistence {
     /** Closes a reconciliation's provider spend at a known amount; quota is already settled. */
     finalizeReconciliation(reservationId: string, actualSpend: number, now: number): Promise<boolean>;
     reservationByRequestKey(requestKey: string): Promise<ReservationRecord | null>;
+    /**
+     * Reservations CREATED after `since` (epoch ms), every state, capped at `cap` rows read.
+     * The cross-instance burst window (L-04, 4 Dec 2026): see `PersistencePort.quota`.
+     */
+    countRecentReservations(subjectKey: string, since: number, cap: number): Promise<number>;
     getBucket(key: QuotaBucketKey): Promise<QuotaBucket | null>;
     /** Continues a first-use-anchored window; see `PersistencePort.quota.latestBucket`. */
     latestBucket(key: { subjectKey: string; periodKind: QuotaPeriodKind }): Promise<QuotaBucket | null>;
@@ -143,6 +148,7 @@ export function createAsyncPersistence(port: PersistencePort): DurablePersistenc
       finalizeReconciliation: async (reservationId, actualSpend, now) =>
         port.quota.finalizeReconciliation(reservationId, actualSpend, now),
       reservationByRequestKey: async requestKey => port.quota.reservationByRequestKey(requestKey),
+      countRecentReservations: async (subjectKey, since, cap) => port.quota.countRecentReservations(subjectKey, since, cap),
       getBucket: async key => port.quota.getBucket(key),
       latestBucket: async key => port.quota.latestBucket(key),
     },

@@ -286,3 +286,16 @@ test('transaction function names match the recorded draft contract', () => {
     'm4_settle_reservation',
   ]);
 });
+
+test('L-04: the async wrapper exposes countRecentReservations with the sync port\'s semantics', async () => {
+  const port = createAsyncPersistence(createInMemoryPersistence());
+  assert.ok(await port.quota.reserve(reservation({ requestKey: 'r1', now: NOW })));
+  assert.ok(await port.quota.reserve(reservation({ requestKey: 'r2', now: NOW + 1_000 })));
+  assert.ok(await port.quota.reserve(reservation({ requestKey: 'r3', subjectKey: 'subject-b', now: NOW })));
+
+  assert.equal(await port.quota.countRecentReservations('subject-a', NOW - 60_000, 10), 2);
+  assert.equal(await port.quota.countRecentReservations('subject-a', NOW, 10), 1, 'exactly-at-since is out');
+  assert.equal(await port.quota.countRecentReservations('subject-a', NOW - 60_000, 1), 1, 'capped read');
+  assert.equal(await port.quota.countRecentReservations('subject-b', NOW - 60_000, 10), 1);
+  assert.equal(await port.quota.countRecentReservations('subject-a', NOW - 60_000, 0), 0);
+});

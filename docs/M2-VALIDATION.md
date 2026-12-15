@@ -81,13 +81,16 @@ no tokens, links or passwords printed):
   `email_not_confirmed`. The two are distinguishable, which is what makes the gate safe.
 - `node scripts/check-otp-expiry.cjs --quick`: a freshly issued recovery code verified (HTTP 200,
   session issued).
-- The **full** expiry run on the same project **failed**: a code issued 320 s earlier still verified,
+- The **full** expiry run on 28 November 2026 **failed**: a code issued 320 s earlier still verified,
   while `AUTH_OTP_EXPIRY_SECONDS` says 300, so the script exited 1. The project's email OTP window
-  is therefore longer than the app claims (Supabase's default is 3600 s); set `mailer_otp_expiry` to
-  300 seconds (or change the app value) before trusting the "5 minutes" copy or the countdown. The
-  failed run also revealed that the script called `process.exit(1)`, skipping its `finally` cleanup
-  and leaving two throwaway accounts behind; it now sets `process.exitCode` and returns so the
-  accounts are always deleted, and the two leaked accounts were removed manually afterwards.
+  was therefore longer than the app claims (Supabase's default is 3600 s). **Resolved 3 December
+  2026:** the project field `mailer_otp_exp` was 3600 s and is now **300 s**; the same full run
+  refuses a 320-second-old code with `otp_expired` and exits **0**, so the "5 minutes" copy and the
+  countdown are now true. Reading or setting it through the Management API uses `mailer_otp_exp` —
+  `mailer_otp_expiry` is GoTrue's variable name and returns nothing from the API. The failed run also
+  revealed that the script called `process.exit(1)`, skipping its `finally` cleanup and leaving two
+  throwaway accounts behind; it now sets `process.exitCode` and returns so the accounts are always
+  deleted, and the two leaked accounts were removed manually afterwards.
 - `node scripts/check-resend.cjs`: key accepted, **0 verified domains**. `onboarding@resend.dev`
   can only deliver to the Resend account owner; any other recipient is refused with 403, so live
   auth mail is not production-ready until a sending domain is verified. The signup route reports
@@ -146,9 +149,9 @@ unapplied), `GET` → 200 monthly / 15 daily checks, `DELETE` → cancelled with
 
 Not run: an actually delivered auth email, which needs a verified sending domain, and a browser
 walkthrough of the backend-mode screens, because signup cannot complete while that domain is
-missing. The full OTP expiry wait was run and **failed** (the window is longer than the declared
-300 s), so the project setting must be corrected before the email copy and countdown can be
-trusted.
+missing. The full OTP expiry wait was run and **failed** on 28 November 2026 (the window was longer
+than the declared 300 s) — **closed 3 December 2026**, when the project field `mailer_otp_exp` was set
+to 300 and the same wait passed.
 
 ### PR #81 review round — 28 November 2026
 
@@ -178,12 +181,13 @@ Review: **CHANGES REQUESTED**, 2 blocking + 4 should-fix. Fixed in this round un
   default is explicit; the no-same-origin-check rationale is in both route headers (a JSON body
   forces a CORS preflight the server never grants); the three files missing a trailing newline now
   have one.
-- **S2 is still open and cannot be closed from this repository.** The live `verify:otp-expiry` run
-  shows the project's window is longer than 300 s. Only the Supabase project setting
-  (`mailer_otp_expiry`) or the deployed `AUTH_OTP_EXPIRY_SECONDS` can fix it, and no Management API
-  credential exists in this workspace. Set Authentication → Email → Email OTP Expiration to 300
-  seconds, then run `pnpm verify:otp-expiry` and replace this line with the pass. Until then the
-  "5 minutes" copy is a known-wrong claim.
+- **S2 is closed — 3 December 2026.** The live `verify:otp-expiry` run now **passes**: a code issued
+  320 s earlier is refused with `otp_expired` and the script exits 0. The fix was the Supabase project
+  setting, `mailer_otp_exp` = 300 seconds (it read 3600); `AUTH_OTP_EXPIRY_SECONDS` on the app side was
+  already 300. Read back through the Management API after the change and proven by the probe, not by the
+  dashboard alone. Because GoTrue has one window for every email token, confirmation and invite links
+  are 300 s too — a signup mail opened six minutes late now fails and needs a resend. Raising both sides
+  to 900 s is the alternative and would be a code plus copy change.
 
 ## Signup name fields — 28 November 2026
 

@@ -4,6 +4,7 @@ import { authReplyTo, mailChannel, sendAuthMail } from "@/lib/auth-mail";
 import { recoveryEmail } from "@/lib/auth-email-templates";
 import { otpExpiryLabel, otpExpirySeconds } from "@/lib/auth-otp-expiry";
 import { DeliveryThrottled, createBudgetedLimiter, issueRecoveryCode } from "@/lib/recovery-code";
+import { cleanProfileName } from "@/lib/auth-profile";
 import { OTP_MAX_LENGTH, OTP_MIN_LENGTH } from "@/lib/otp";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,29 @@ function adminClient() {
   return createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/**
+ * The account's first name, for the greeting. Best effort by design: any failure — no row, a select
+ * error, an unexpected shape — returns "" and the mail goes out with "Hi there,". A greeting must
+ * never be able to cost somebody their password reset.
+ */
+async function profileFirstName(
+  admin: ReturnType<typeof adminClient>,
+  userId: unknown,
+): Promise<string> {
+  if (!admin || typeof userId !== "string" || userId.length === 0) return "";
+  try {
+    const { data, error } = await admin
+      .from("profiles")
+      .select("first_name")
+      .eq("user_id", userId)
+      .maybeSingle<{ first_name: string | null }>();
+    if (error || !data) return "";
+    return cleanProfileName(data.first_name);
+  } catch {
+    return "";
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: unknown = null;
   try {
@@ -55,6 +79,9 @@ export async function POST(req: NextRequest) {
   // Caller identity comes from the connection, never from the request body.
   const caller = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "direct";
 
+  // Captured while the code is generated, used when the mail is built. A name that cannot be read
+  // leaves "" and the greeting falls back — it must never fail the reset.
+  let firstName = "";
   const outcome = await issueRecoveryCode(
     email,
     {
@@ -75,10 +102,13 @@ export async function POST(req: NextRequest) {
         const otp = data?.properties?.email_otp ?? (data as { email_otp?: unknown } | null)?.email_otp;
         const shape = new RegExp(`^\\d{${OTP_MIN_LENGTH},${OTP_MAX_LENGTH}}$`);
         if (typeof otp !== "string" || !shape.test(otp)) throw new Error("recovery-code-unavailable");
+        // The account exists at this point (GoTrue answered with a code), so the profile read is
+        // scoped to a real user id and cannot be used to probe for addresses.
+        firstName = await profileFirstName(admin, (data?.user as { id?: unknown } | undefined)?.id);
         return otp;
       },
       sendCode: async (address, code) => {
-        const mail = recoveryEmail(code, otpExpiryLabel());
+        const mail = recoveryEmail(code, otpExpiryLabel(), firstName);
         const result = await sendAuthMail(channel!, {
           to: address,
           subject: mail.subject,

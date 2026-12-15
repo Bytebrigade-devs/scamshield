@@ -24,7 +24,9 @@ export const runtime = 'nodejs';
  * refused, never run uncounted — see `durable-usage-store.ts`.
  */
 const durableUsage = selection.mode === 'durable'
-  ? createDurableUsageStore({ quota: selection.persistence.quota })
+  // L-03 (4 Dec 2026): the spend reader lets a refusal name the service's provider-spend cap
+  // instead of falling back to "usage could not be confirmed".
+  ? createDurableUsageStore({ quota: selection.persistence.quota, spend: selection.persistence.budget })
   : undefined;
 
 const service = createCheckService({
