@@ -134,3 +134,23 @@ Build details: the first attempt compiled/typechecked/generated the pages, then 
 Proposed owner-run acceptance slot: **21 November 2026, before merge**. Suraji should run the seven-screen journey in a normal team browser and record results: checklist validation/back/cancel/save/refresh/reset and failures; every navigation transition; all source preview states/details; timestamps/aggregate suppression; chart/table/filter/CSV consistency; keyboard/skip-link/focus/labels; screen-reader order; desktop/mobile/dark/200% zoom/reduced motion; CSS isolation with vault/checker. Confirmation of the slot and completed evidence remain owed. No session is booked by this document, and the deferred checks above remain open until results exist.
 
 M6-09 remains pending: written yes/no/changes on M4's scam-activity input, guidance/destinations, and compatibility of both supplied design inputs. Code-level field alignment does not sign off those design inputs or approve a numeric formula. M4 evidence is non-scoring in every default fixture. No live summary endpoint, subject isolation test, database, production history, provider processing, or corrective-action completion is implemented by this PR.
+
+## Main-sync and browser QA update — 16 December 2026
+
+Merged current `origin/main` (`8aab6f3`) into `feat/m6-safety-score-frontend`, resolving conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
+
+- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`).
+- **Automated checks after merge:**
+  - `pnpm test:m6`: **18 passed**, 0 failed
+  - `pnpm lint`: **Passed** (0 errors/warnings)
+  - `pnpm typecheck`: **Passed**
+  - `pnpm build`: **Passed** (Next `16.4.6` Webpack; all 7 `/safety-score` routes plus `/vault`, `/checker`, `/signup`, `/login`, `/pricing`, `/checkout`, `/account/subscription`, and API routes)
+  - Shared CI suites (`test:vault` 6/6, `test:checker` 14/14, `test:m2` 6/6, `test:subscription`, `test:recovery` 49/49, `test:profile` 18/18, `test:usage` 15/15, `test:profile-rls` 8/8): **All passed**
+- **Browser QA (Microsoft Edge `159.0.4402.55`):**
+  - Interactive walkthrough across all seven `/safety-score` routes (`/safety-score`, `/checklist`, `/confirm`, `/updated`, `/history`, `/guide`, `/sources`):
+    - Verified `65/100 Fair` demo baseline, empty-checklist validation error with focus moved to `#checklist-error`, confirming all 5 practices -> `/confirm` -> saving `scamshield.m6.checklist-demo.v1` in `sessionStorage` -> `/updated` (`90/100 Strong`), and reload persistence.
+    - Verified `/history` 30-day vs 7-day filtering, snapshot table consistency, and `scamshield-m6-demo-history.csv` download.
+    - Verified `/sources` preview states (`missing`, `stale`, `ready`, `error`, `signed-out`, `forbidden`) keep the aggregate suppressed (`No aggregate`, `Awaiting approval`) and render M3's 5 Appendix C.2 labels + M4's `Processing evidence` & limitations without inventing scores.
+    - Verified `/guide` reset clears `scamshield.m6.checklist-demo.v1` and returns `/safety-score` to `65/100`.
+    - Verified zero horizontal overflow across all 7 routes at `390x844` (mobile) and `640x480` (200% zoom width), root `.skip-link` targeting `#main`, `[data-theme="dark"]` background token (`rgb(15, 23, 42)`), and CSS isolation on `/vault` and `/checker` (0 unexpected console/page errors).
+  - Full assistive-technology screen-reader traversal, real authentication, and live `/api/safety-summary` integration remain outside this frontend-only verification. M6-09 consumer review response is documented separately.

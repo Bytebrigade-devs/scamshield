@@ -10,11 +10,16 @@ next-env.d.ts
 # build output
 dist/
 build/
+.netlify/
+.vercel/
 
 # environment & secrets
 .env
 .env*.local
 .env.production
+
+# development mail outbox (reset codes written instead of emailed; never commit)
+.dev-outbox/
 
 # supabase local dev
 supabase/.branches
