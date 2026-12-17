@@ -13,6 +13,7 @@
     "test:subscription": "node --test scripts/test-subscription.cjs",
     "test:vault": "node --experimental-strip-types --test tests/vault-model.test.ts",
     "test:m6": "node --experimental-strip-types --test tests/safety-score-model.test.ts tests/safety-score-service.test.ts",
+    "test:m1": "node --experimental-strip-types --test tests/landing-model.test.ts tests/landing-events.test.ts",
     "test:admin": "node --experimental-strip-types --test tests/admin-rbac.test.ts tests/csv-export.test.ts scripts/test-admin-middleware.cjs",
     "test:m2": "node --experimental-strip-types --test tests/otp.test.ts",
     "test:recovery": "node scripts/test-recovery.cjs",
