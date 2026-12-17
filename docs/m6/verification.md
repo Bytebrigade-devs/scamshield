@@ -1,6 +1,6 @@
 # Module 6 verification
 
-Latest verification: **20 November 2026**, on shared baseline `fa19c3d954a4a73d563d4119088440d2484b4284`. See the current follow-up below for the cached-dependency limitation; the 2 November results below are historical, not a validation of today's lockfile.
+Latest verification: **16 December 2026**. The 20 November and earlier results below are historical and are superseded by the completed installation, automated checks and browser QA recorded in the 16 December update.
 
 ## Original verification — 29 October 2026
 
@@ -137,9 +137,9 @@ M6-09 remains pending: written yes/no/changes on M4's scam-activity input, guida
 
 ## Main-sync and browser QA update — 16 December 2026
 
-Merged current `origin/main` (`8aab6f3`) into `feat/m6-safety-score-frontend`, resolving conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
+Merged `origin/main` at `8aab6f3` into `feat/m6-safety-score-frontend`; the final conflict-resolution merge also includes `main` commit `a7bf0c4` (PR #106). It resolved conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
 
-- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`).
+- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`). Browser QA used Node 24.18.0, a known deviation from the repository pin of 24.19.0; the automated CI checks use Node 24.22.1.
 - **Automated checks after merge:**
   - `pnpm test:m6`: **18 passed**, 0 failed
   - `pnpm lint`: **Passed** (0 errors/warnings)
