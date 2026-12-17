@@ -1,4 +1,6 @@
-# Module 1 verification — 20 November 2026
+# Module 1 verification
+
+Latest verification: **16 December 2026**. The 20 November and earlier results below are historical and are superseded by the completed installation, automated checks and browser QA recorded in the 16 December update.
 
 Follow-up to [PR #24 round 2](https://github.com/Bytebrigade-devs/scamshield/pull/24#issuecomment-6893765557). Shared baseline merged: `fa19c3d954a4a73d563d4119088440d2484b4284`.
 
@@ -48,9 +50,9 @@ CI now conditionally runs M1 and M6 model suites when their files are present. R
 
 ## Main-sync and browser QA update — 16 December 2026
 
-Merged current `origin/main` (`8aab6f3`) into `feat/m1-landing-page`, resolving conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
+Merged `origin/main` at `8aab6f3` into `feat/m1-landing-page`; the final conflict-resolution merge also includes `main` commit `a7bf0c4` (PR #106). It resolved conflicts in `.github/workflows/app-ci.yml`, `README.md`, and `package.json`.
 
-- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`).
+- **Environment:** Windows, Node `v24.18.0`, `pnpm@11.25.0` via `corepack pnpm install --frozen-lockfile` (Next `16.4.6`, React `19.3.1`, TypeScript `5.9.3`, ESLint `9.39.5`, Tailwind `4.3.3`, Playwright `1.64.1`, Microsoft Edge `159.0.4402.55`). Browser QA used Node 24.18.0, a known deviation from the repository pin of 24.19.0; the automated CI checks use Node 24.22.1.
 - **Automated checks after merge:**
   - `pnpm test:m1`: **12 passed**, 0 failed
   - `pnpm lint`: **Passed** (0 errors/warnings)
