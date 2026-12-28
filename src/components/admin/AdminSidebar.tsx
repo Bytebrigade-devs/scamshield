@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { canReadAuditLogs } from "@/lib/admin/rbac";
 import { useAdmin } from "@/lib/admin-store";
+import { m5BackendMode } from "@/lib/m5-mode";
 import { AdminRole } from "@/lib/types/admin";
 
 export default function AdminSidebar() {
@@ -29,7 +30,7 @@ export default function AdminSidebar() {
     { name: "Users", href: "/admin/users", icon: Users },
     { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
     { name: "Support inbox", href: "/admin/support-inbox", icon: Mail },
-    ...(process.env.NEXT_PUBLIC_M5_MODE !== "backend" || canReadAuditLogs(currentRole)
+    ...(!m5BackendMode || canReadAuditLogs(currentRole)
       ? [{ name: "Audit log", href: "/admin/audit-log", icon: FileText }] : []),
     { name: "Safety score", href: "/admin/safety-scores", icon: Shield },
     { name: "Monitoring", href: "/admin/monitoring", icon: Activity },
@@ -104,11 +105,11 @@ export default function AdminSidebar() {
           <span className="w-2 h-2 rounded-full bg-success" title="Online"></span>
         </div>
         <div className="text-[11px] text-text-muted mt-0.5">
-          {process.env.NEXT_PUBLIC_M5_MODE === "backend" ? "Verified staff session" : "Synthetic data only"}
+          {m5BackendMode ? "Verified staff session" : "Synthetic data only"}
         </div>
 
         {/* Interactive Role Switcher for Presentation & Viva */}
-        {process.env.NEXT_PUBLIC_M5_MODE !== "backend" && <div className="mt-3 pt-2 border-t border-border-subtle">
+        {!m5BackendMode && <div className="mt-3 pt-2 border-t border-border-subtle">
           <label htmlFor="role-select" className="text-[11px] font-medium text-text-muted block mb-1">
             Simulate Role:
           </label>

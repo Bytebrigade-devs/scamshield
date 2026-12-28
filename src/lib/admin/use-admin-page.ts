@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { m5BackendMode } from "@/lib/m5-mode";
 
-export const adminBackendMode = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+export const adminBackendMode = m5BackendMode;
 
 type PageResult<T> =
   | { state: "loading" | "unauthorized" | "error" }

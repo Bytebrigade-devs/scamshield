@@ -1,7 +1,8 @@
 import AccountSupportClient from "./AccountSupportClient";
+import { m5BackendMode } from "@/lib/m5-mode";
 
 export default function AccountSupportPage() {
-  if (process.env.NEXT_PUBLIC_M5_MODE !== "backend") {
+  if (!m5BackendMode) {
     return (
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 text-text">
         <h1 className="text-2xl font-bold text-text">Support</h1>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
 
@@ -19,9 +19,241 @@ import {
   initialFailedSignins,
   initialScamChecksPerWeek,
 } from "@/lib/seed-data";
+import { m5BackendMode } from "@/lib/m5-mode";
 
+type OperationsSummary = {
+  openSupportRequests: number;
+  auditEventsToday: number;
+  asOf: string;
+};
+
+const UnavailablePanel = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div className="rounded-lg border border-dashed border-border-subtle bg-background p-4">
+    <p className="text-sm font-semibold text-text-muted">{title}</p>
+    <p className="text-xs text-text-muted mt-1 leading-relaxed">{children}</p>
+  </div>
+);
+
+function BackendMonitoringPage() {
+  const [operations, setOperations] = useState<OperationsSummary | null>();
+  const [checkerCount, setCheckerCount] = useState<number | null>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadOperations() {
+      try {
+        const response = await fetch("/api/admin/monitoring", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Operations summary failed");
+        const data: OperationsSummary = await response.json();
+        if (!controller.signal.aborted) setOperations(data);
+      } catch {
+        if (!controller.signal.aborted) setOperations(null);
+      }
+    }
+    async function loadChecker() {
+      try {
+        const response = await fetch("/api/admin/overview?days=30", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Checker metrics failed");
+        const data: { product?: { checker?: { count: number } | null } } = await response.json();
+        const count = data.product?.checker?.count;
+        if (!controller.signal.aborted) setCheckerCount(typeof count === "number" ? count : null);
+      } catch {
+        if (!controller.signal.aborted) setCheckerCount(null);
+      }
+    }
+    void loadOperations();
+    void loadChecker();
+    return () => controller.abort();
+  }, []);
+
+  const loading = operations === undefined;
+  const ready = operations !== null && operations !== undefined;
+  const asOf = ready ? new Date(operations.asOf) : null;
+  const validAsOf = asOf && Number.isFinite(asOf.getTime()) ? asOf : null;
+  const timeLabel = validAsOf
+    ? validAsOf.toLocaleTimeString("en-LK", {
+        timeZone: "Asia/Colombo", hour: "2-digit", minute: "2-digit", hour12: false,
+      })
+    : loading ? "Loading..." : "Unavailable";
+  const dateLabel = validAsOf
+    ? validAsOf.toLocaleDateString("en-LK", { timeZone: "Asia/Colombo", day: "numeric", month: "short", year: "numeric" })
+    : null;
+  const operationsValue = (value: number | undefined) =>
+    value === undefined ? (loading ? "Loading..." : "Unavailable") : new Intl.NumberFormat("en-LK").format(value);
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-text">System monitoring</h1>
+          <p className="text-sm text-text-muted mt-0.5">
+            Operations snapshot read from the backend. Component health, alert rules and activity trends are unavailable until approved data sources exist.
+          </p>
+        </div>
+      </div>
+
+      {/* Privacy Notice Banner */}
+      <div className="bg-primary-subtle border border-primary/30 rounded-xl p-4 flex items-start gap-3">
+        <ShieldCheck className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
+        <p className="text-sm text-text">
+          Monitoring shows component status and counts only. It never includes passwords, notes or message text.
+        </p>
+      </div>
+
+      {/* Top 3 Summary Cards - backend values only */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">Open support requests</div>
+          <div className="text-3xl font-bold text-text mt-2" aria-live="polite">
+            {operationsValue(operations?.openSupportRequests)}
+          </div>
+          <div className="text-xs text-text-muted mt-1">Unresolved support tickets now</div>
+        </div>
+
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">Audit events today</div>
+          <div className="text-3xl font-bold text-text mt-2" aria-live="polite">
+            {operationsValue(operations?.auditEventsToday)}
+          </div>
+          <div className="text-xs text-text-muted mt-1">Recorded in the Asia/Colombo calendar day</div>
+        </div>
+
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
+          <div className="text-sm font-medium text-text-muted">Last monitoring check</div>
+          <div className="text-3xl font-bold text-text mt-2" aria-live="polite">{timeLabel}</div>
+          <div className="text-xs text-text-muted mt-1">
+            {dateLabel ? `${dateLabel}, Sri Lanka time` : "Backend snapshot time"}
+          </div>
+        </div>
+      </div>
+
+      {/* Components Status & Recent Checks */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 bg-surface rounded-xl border border-border-subtle p-6 shadow-sm">
+          <h2 className="text-base font-bold text-text">Components</h2>
+          <p className="text-xs text-text-muted mt-0.5">Current status of each part of ScamShield.</p>
+          <div className="mt-4">
+            <UnavailablePanel title="Unavailable">
+              Component health checks are not recorded by the shared backend yet, so no status is shown.
+            </UnavailablePanel>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 bg-surface rounded-xl border border-border-subtle p-6 shadow-sm">
+          <h2 className="text-base font-bold text-text">Recent monitoring checks</h2>
+          <p className="text-xs text-text-muted mt-0.5">Latest automated checks.</p>
+          <div className="mt-4">
+            <UnavailablePanel title="Unavailable">
+              Automated monitoring check results are not recorded by the shared backend yet.
+            </UnavailablePanel>
+          </div>
+        </div>
+      </div>
+
+      {/* Alerts Section */}
+      <div className="bg-surface rounded-xl border border-border-subtle overflow-hidden shadow-sm">
+        <div className="p-5 border-b border-border-subtle">
+          <h2 className="text-base font-bold text-text">Alerts</h2>
+          <p className="text-xs text-text-muted mt-0.5">Alert rules and alert history.</p>
+        </div>
+        <div className="p-5">
+          <UnavailablePanel title="Unavailable">
+            Alert thresholds are not configured in the shared backend yet. No alerts or alert acknowledgement actions are available.
+          </UnavailablePanel>
+        </div>
+      </div>
+
+      {/* 4 Bottom Mini Panels */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Scam activity */}
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-text">Scam activity</h3>
+            <p className="text-[11px] text-text-muted">Retained checks, last 30 days. Counts only.</p>
+            <div className="mt-4 text-2xl font-bold text-text" aria-live="polite">
+              {checkerCount === undefined ? "Loading..." : checkerCount === null ? "Unavailable" : new Intl.NumberFormat("en-LK").format(checkerCount)}
+            </div>
+            <p className="text-[11px] text-text-muted mt-1">Weekly buckets are unavailable.</p>
+          </div>
+          <div className="text-[11px] text-text-muted mt-2">Counts only, never message text.</div>
+        </div>
+
+        {/* Password security */}
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-text">Password security</h3>
+            <p className="text-[11px] text-text-muted">Flags from Module 3. Counts only.</p>
+            <div className="mt-4">
+              <UnavailablePanel title="Unavailable">
+                Password-strength counts are not exposed by the shared backend yet.
+              </UnavailablePanel>
+            </div>
+          </div>
+          <div className="text-[11px] text-text-muted mt-2">Never passwords, sites or notes.</div>
+        </div>
+
+        {/* Digital Safety Score */}
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-text">Digital Safety Score</h3>
+            <p className="text-[11px] text-text-muted">Availability, not a score.</p>
+
+            <div className="mt-3">
+              <span className="inline-block text-xs font-semibold text-warning bg-warning-subtle px-2 py-0.5 rounded-full border border-warning-border">
+                Not available
+              </span>
+              <p className="text-[11px] text-text-muted mt-1.5 leading-snug">
+                Formula and weights are not approved, so no score is calculated.
+              </p>
+            </div>
+
+            <div className="mt-3 divide-y divide-border-subtle text-xs">
+              <div className="py-1.5 flex justify-between">
+                <span className="text-text-muted">Password health</span>
+                <span className="text-text font-medium">Under review</span>
+              </div>
+              <div className="py-1.5 flex justify-between">
+                <span className="text-text-muted">Account security</span>
+                <span className="text-text font-medium">Under review</span>
+              </div>
+              <div className="py-1.5 flex justify-between">
+                <span className="text-text-muted">Scam activity</span>
+                <span className="text-text font-medium">Non-scoring proposal</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Failed sign-ins */}
+        <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-text">Failed sign-ins</h3>
+            <p className="text-[11px] text-text-muted">Authentication failures.</p>
+            <div className="mt-4">
+              <UnavailablePanel title="Unavailable">
+                Sign-in failure logs are not recorded by the shared backend yet.
+              </UnavailablePanel>
+            </div>
+          </div>
+          <div className="text-[11px] text-text-muted mt-2">Needs authentication logs from Module 2.</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function AdminMonitoringPage() {
+  return m5BackendMode ? <BackendMonitoringPage /> : <DemoMonitoringPage />;
+}
+
+function DemoMonitoringPage() {
   const { systemAlerts, acknowledgeAlert } = useAdmin();
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState("Last 24 hours");

@@ -19,7 +19,7 @@ The primary requirement numbering follows Interim Report §4.8, Tables 33–39. 
 | M5-13 | Measure typical reads, searches and exports with several thousand synthetic rows. | Partial: Local PostgreSQL measured signup aggregation, deep directory/audit pages and filtered ticket pages with generated data. Production-like load and cross-module metrics still need testing. |
 | M5-14 | Combined monitoring with source, freshness, health, latency, rate-limit pressure and incident state. Provide auditable alerts and authorized diagnostic links once rules are agreed. | Partial: overview uses the M5 operations endpoint for current open tickets and Sri Lanka-day audit totals. Retained checker counts and simulated payments are available where their DB tables exist. Alert workflow still needs approval. |
 | M5-15 | Reproducible synthetic seed generator with reset, sufficient rows and environment instructions; confirm shared ownership. | Static fixtures and demo guide exist. The local fixture generates 3,000 accounts/profiles, 2,400 subscriptions, 900 tickets and 3,200 audit rows. Reset by rerunning the disposable database test. Unapproved cross-module events remain outside the fixture. |
-| M5-16 | Preserve the existing admin designs; map screens to backend states and metrics. | Screens and design assets exist. Overview, directory, audit and support inbox are wired in opt-in backend mode. Other screens retain their demo data and require approved data sources. |
+| M5-16 | Preserve the existing admin designs; map screens to backend states and metrics. | Screens and design assets exist. Backend mode is the default: overview, directory, audit, support inbox, monitoring and scam intelligence read the shared backend, and unsupported views show labelled `Unavailable` states instead of synthetic figures. `NEXT_PUBLIC_M5_MODE=demo` restores the synthetic preview. |
 | M5-17 | Keep activity, sequence and data-boundary diagrams aligned with actual auth, operations, analytics and integration paths. | Draft UML exists. Update as implementation changes. |
 | M5-18 | Proposed anomaly detection with approved baseline, tolerance and minimum sample; severity, reason, next step, acknowledgment and false-positive handling. | Synthetic/draft. Await team approval of thresholds. |
 | M5-19 | Proposed privacy-safe user-journey reconstruction based on consented, allowlisted events and agreed retention. | Pending. Requires event contract and explicit privacy/identity-join decision. |
@@ -53,7 +53,7 @@ Fetched GitHub `main` at `5277ebf` (PR #105). This is the same commit this featu
 ### Dependency order and leader decisions
 
 1. The directory, signup reports, exports, audit log, moderation and in-app support flows are implemented locally. The steward has confirmed shared-dev is the deployment database and there is no separate Supabase project for testing.
-2. Before customer support rollout, complete M2 navigation review, the retention decision and M1 privacy wording confirmation. The customer page and API are gated by backend mode.
+2. Before customer support rollout, complete M2 navigation review, the retention decision and M1 privacy wording confirmation. The customer page and API are enabled in backend mode (the default) and disabled only in `NEXT_PUBLIC_M5_MODE=demo`.
 3. Confirm X-02 event definitions, approved identity joins and retention. M1 events remain browser-only, M3 counts are not persisted and M6 has no approved score interface.
 4. Confirm anomaly thresholds, deliberate audit and support retention, intake limits and approved production verification steps.
 
@@ -61,7 +61,7 @@ Fetched GitHub `main` at `5277ebf` (PR #105). This is the same commit this featu
 
 - Run `bash scripts/check-m5-sql-local.sh` to apply the M5 drafts in a temporary, network-isolated PostgreSQL container. It models the required Supabase auth schema and checks role enforcement, export attribution, direct-table privileges and failure when an audit insert is refused. It does not verify the configuration of a shared Supabase project.
 - Audit access uses `GET /api/admin/audit-logs` for staff and `POST /api/admin/audit-logs` for admin-only CSV preparation. Both accept search, exact action, role, and inclusive UTC date filters. Reads are paginated. CSV requires filters that return at most 500 rows. A CSV event records server-side preparation, not receipt by the browser. General access denials and additional mutations remain to be logged. The standalone audit migration is the candidate for review, rather than the historical all-in-one draft.
-- The existing overview layout supports `NEXT_PUBLIC_M5_MODE=backend` for signups, subscription cards and the two M5 operations counts. Enable it at build time in an approved test environment after the ordered M5 migrations are installed. The default keeps the synthetic demo. In backend mode only the remaining unsupported charts use labelled demo figures. The overview CSV downloads aggregates from the audited API. A failed call shows an unavailable state. Backend mode also connects the audit and directory screens. The support inbox can list and resolve tickets. Replies use the in-app thread. Assignment remains unavailable.
+- The admin console runs in backend mode by default (`NEXT_PUBLIC_M5_MODE` unset or `backend`): signups, subscriptions, product counts, operations counts, audit logs, user directory, tickets and checker category counts are read from the shared Supabase backend. No synthetic figures are rendered in backend mode; unsupported views (funnel, churn, cohorts, referrals, weekly buckets, component health, alerts, password-strength counts, failed sign-ins) show labelled `Unavailable` states. The synthetic demo is restored only when built with `NEXT_PUBLIC_M5_MODE=demo`. The overview CSV downloads aggregates from the audited API. A failed call shows an unavailable state. Backend mode also connects the audit and directory screens. The support inbox can list and resolve tickets. Replies use the in-app thread. Assignment remains unavailable.
 
 ## Local integration and migration order
 
@@ -74,7 +74,7 @@ Start with the existing approved M2 setup for profiles, subscriptions and Auth. 
 
 5. Apply 0011, 0012 and 0013 in order on a fresh disposable database.
 
-The canonical migrations are in [supabase/drafts/](../supabase/drafts/). The PostgreSQL script checks role boundaries, audit attribution, resolution idempotence, rollback on audit failure and pagination with generated accounts. `NEXT_PUBLIC_M5_MODE=backend pnpm build` followed by `node scripts/check-m5-browser.cjs` exercises the actual Next.js routes and screens with loopback test Auth and database responses. Run the same script with `--disabled` after the default build to verify the customer support release guard. Set `M5_CHROMIUM` if the Chromium executable is elsewhere.
+The canonical migrations are in [supabase/drafts/](../supabase/drafts/). The PostgreSQL script checks role boundaries, audit attribution, resolution idempotence, rollback on audit failure and pagination with generated accounts. `pnpm build` (backend by default) followed by `node scripts/check-m5-browser.cjs` exercises the actual Next.js routes and screens with loopback test Auth and database responses. Run the same script with `--disabled` after a `NEXT_PUBLIC_M5_MODE=demo pnpm build` build to verify the customer support release guard. Set `M5_CHROMIUM` if the Chromium executable is elsewhere.
 
 Backend mode replaces demo accounts and logs in the directory and audit screens. Directory rows use the validated account projection and show unavailable checker/vault counts. Migration 0012 makes audit filters inclusive Asia/Colombo calendar dates and paginates. Both export the selected filters, up to 500 rows. Support-role attempts through the web API are audited; anonymous access remains denied at the gate and general denial logging still needs an agreed policy. The support read/resolution APIs are available locally. Backend mode connects the inbox to staff-only listing and resolution. Replies and threads are available. Customer navigation remains pending M2 review. Monitoring reads open ticket and audit counts from M5 tables only. Funnel, referral and checker analytics remain dependent on named team contracts.
 
@@ -90,6 +90,7 @@ From a Windows clone of the feature branch, open PowerShell with Node 24, pnpm 1
 
 ```powershell
 pnpm install --frozen-lockfile
+# backend is the default; set NEXT_PUBLIC_M5_MODE=demo only for synthetic previews
 $env:NEXT_PUBLIC_M5_MODE = "backend"
 pnpm build
 node scripts/check-m5-browser.cjs --preview
@@ -111,4 +112,4 @@ The shared-dev project is also the deployed database. The schema steward applied
 - M5-12 hides the priority filter and preserves ticket-owner and message deletion cascades pending the retention decision. Proposed 0011 clears deleted assignees while preserving tickets owned by other users.
 - M5-17 now diagrams only implemented M5 tables and marks the proposed FK change. The steward handoff includes the two-account positive-path checklist and immutable migration ledger procedure.
 
-- The signup filter excludes only admin and support roles. Missing role metadata and ordinary test accounts remain eligible. Migration 0013 is apply-once. Keep backend mode disabled on the shared deployment pending rollout approval.
+- The signup filter excludes only admin and support roles. Missing role metadata and ordinary test accounts remain eligible. Migration 0013 is apply-once. Backend mode is the default on the shared deployment; set `NEXT_PUBLIC_M5_MODE=demo` only for isolated previews. Staff-role coverage still depends on owner-created staff accounts.

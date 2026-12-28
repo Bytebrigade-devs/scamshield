@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Search, ShieldCheck, ChevronDown, CheckCircle2, Send, UserPlus } from "lucide-react";
 import { useAdmin } from "@/lib/admin-store";
 import { adminBackendMode, adminPageMessage, useAdminPage } from "@/lib/admin/use-admin-page";
@@ -11,10 +11,44 @@ type TicketRow = {
   category: string; status: string; priority: string; createdAt: string;
 };
 
+function priorityText(priority: string) {
+  if (priority === "High" || priority === "Urgent") return "text-danger";
+  if (priority === "Medium" || priority === "Normal") return "text-warning";
+  return "text-text-muted";
+}
+
+function priorityDot(priority: string) {
+  if (priority === "High" || priority === "Urgent") return "bg-danger";
+  if (priority === "Medium" || priority === "Normal") return "bg-warning";
+  return "bg-border-control";
+}
+
+function statusDot(status: string) {
+  const normalized = status.toLowerCase();
+  if (normalized === "open" || normalized === "new") return "bg-primary";
+  if (normalized === "in progress" || normalized === "in_progress") return "bg-success";
+  return "bg-border-control";
+}
 
 export default function AdminSupportInboxPage() {
   const { supportTickets, replyToTicket, resolveTicket } = useAdmin();
-  const [selectedTicketId, setSelectedTicketId] = useState<string>("tkt-003");
+  const [selectedTicketId, setSelectedTicketId] = useState<string>(adminBackendMode ? "" : "tkt-003");
+  const [openRequests, setOpenRequests] = useState<number | null>();
+
+  useEffect(() => {
+    if (!adminBackendMode) return;
+    const controller = new AbortController();
+    fetch("/api/admin/monitoring", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Operations summary failed");
+        const data: { openSupportRequests?: number } = await response.json();
+        if (!controller.signal.aborted) {
+          setOpenRequests(typeof data.openSupportRequests === "number" ? data.openSupportRequests : null);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setOpenRequests(null); });
+    return () => controller.abort();
+  }, []);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("Open");
@@ -164,8 +198,14 @@ export default function AdminSupportInboxPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
           <div className="text-sm font-medium text-text-muted">Open requests</div>
-          <div className="text-3xl font-bold text-text mt-2">{adminBackendMode ? "—" : "7"}</div>
-          <div className="text-xs text-text-muted mt-1">{adminBackendMode ? "Unavailable in this inbox" : "Matches the Overview count"}</div>
+          <div className="text-3xl font-bold text-text mt-2">
+            {adminBackendMode
+              ? (openRequests === undefined ? "Loading..." : openRequests === null ? "Unavailable" : openRequests)
+              : "7"}
+          </div>
+          <div className="text-xs text-text-muted mt-1">
+            {adminBackendMode ? "Unresolved support requests now" : "Matches the Overview count"}
+          </div>
         </div>
 
         <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
@@ -274,38 +314,14 @@ export default function AdminSupportInboxPage() {
                         {ticket.category}
                       </td>
                       <td className="px-3 py-3.5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                            ticket.priority === "High"
-                              ? "text-danger"
-                              : ticket.priority === "Normal"
-                              ? "text-text"
-                              : "text-text-muted"
-                          }`}
-                        >
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              ticket.priority === "High"
-                                ? "bg-danger"
-                                : ticket.priority === "Normal"
-                                ? "bg-warning"
-                                : "bg-border-control"
-                            }`}
-                          ></span>
+                        <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${priorityText(ticket.priority)}`}>
+                          <span className={`w-2 h-2 rounded-full ${priorityDot(ticket.priority)}`}></span>
                           {ticket.priority}
                         </span>
                       </td>
                       <td className="px-3 py-3.5">
                         <span className="inline-flex items-center gap-1.5 text-xs text-text">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              ticket.status === "New"
-                                ? "bg-primary"
-                                : ticket.status === "In progress"
-                                ? "bg-success"
-                                : "bg-border-control"
-                            }`}
-                          ></span>
+                          <span className={`w-2 h-2 rounded-full ${statusDot(ticket.status)}`}></span>
                           {ticket.status}
                         </span>
                       </td>
@@ -349,11 +365,7 @@ export default function AdminSupportInboxPage() {
               <div className="text-text-muted">Priority</div>
               <div className="text-right">
                 <span className="inline-flex items-center gap-1 font-semibold text-text">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      selectedTicket.priority === "High" ? "bg-danger" : "bg-warning"
-                    }`}
-                  ></span>
+                  <span className={`w-2 h-2 rounded-full ${priorityDot(selectedTicket.priority)}`}></span>
                   {selectedTicket.priority}
                 </span>
               </div>
@@ -361,7 +373,7 @@ export default function AdminSupportInboxPage() {
               <div className="text-text-muted">Status</div>
               <div className="text-right">
                 <span className="inline-flex items-center gap-1 font-semibold text-text">
-                  <span className="w-2 h-2 rounded-full bg-success"></span>
+                  <span className={`w-2 h-2 rounded-full ${statusDot(selectedTicket.status)}`}></span>
                   {selectedTicket.status}
                 </span>
               </div>

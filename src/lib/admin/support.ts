@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { adminResponse, isCrossOrigin, requireAdminStaff } from "@/lib/admin/request";
+import { m5BackendMode } from "@/lib/m5-mode";
 import { verifiedUser } from "@/lib/subscription-server";
 
 export const supportCategories = ["Billing", "Scam Feedback", "Vault Access", "General"];
@@ -23,7 +24,7 @@ function parsePage(request: NextRequest) {
 }
 
 export async function customerTickets(request: NextRequest, creating: boolean) {
-  if (process.env.NEXT_PUBLIC_M5_MODE !== "backend") return customerSupportUnavailable();
+  if (!m5BackendMode) return customerSupportUnavailable();
   if (creating && isCrossOrigin(request)) return adminResponse({ error: "Cross-origin submissions are forbidden." }, 403);
   const access = await supportCustomer(request);
   if (access.response) return access.response;
@@ -55,7 +56,7 @@ export async function customerTickets(request: NextRequest, creating: boolean) {
 }
 
 export async function supportThread(request: NextRequest, id: string, staff: boolean, replying: boolean) {
-  if (!staff && process.env.NEXT_PUBLIC_M5_MODE !== "backend") return customerSupportUnavailable();
+  if (!staff && !m5BackendMode) return customerSupportUnavailable();
   if (replying && isCrossOrigin(request)) return adminResponse({ error: "Cross-origin replies are forbidden." }, 403);
   const access = staff ? await requireAdminStaff(request) : await supportCustomer(request);
   if (access.response) return access.response;
