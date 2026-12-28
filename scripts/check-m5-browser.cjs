@@ -1,4 +1,5 @@
-// Use --disabled with the default build. Otherwise build with NEXT_PUBLIC_M5_MODE=backend.
+// Backend mode is the default build (NEXT_PUBLIC_M5_MODE unset or backend).
+// Use --disabled only with a NEXT_PUBLIC_M5_MODE=demo build to check the customer support release guard.
 const { spawn } = require("node:child_process");
 const { createServer, request } = require("node:http");
 const { createReadStream } = require("node:fs");

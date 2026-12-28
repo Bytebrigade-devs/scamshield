@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { initialScamCategories } from "@/lib/seed-data";
+import { m5BackendMode } from "@/lib/m5-mode";
 
 const dailyVolume = [
   { day: "Oct 06", count: 48 },
@@ -13,11 +14,24 @@ const dailyVolume = [
   { day: "Oct 18", count: 85 },
 ];
 
-const backend = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+const categoryNames: Record<string, string> = Object.fromEntries(
+  initialScamCategories.map((item) => [item.code, item.category]),
+);
+
+const backend = m5BackendMode;
 type Checker = { count: number; groups: { category: string; analysisStatus: string; count: number }[] };
+
+type CategoryRow = {
+  category: string;
+  code: string;
+  count: number;
+  percentage: number;
+  flaggedHighRisk?: number;
+};
 
 export default function ScamIntelligencePage() {
   const [checker, setChecker] = useState<Checker | null>();
+
   useEffect(() => {
     if (!backend) return;
     const controller = new AbortController();
@@ -27,12 +41,26 @@ export default function ScamIntelligencePage() {
       .catch(() => { if (!controller.signal.aborted) setChecker(null); });
     return () => controller.abort();
   }, []);
-  const categories = backend ? initialScamCategories.map((item) => {
-    const count = checker?.groups.filter((group) => group.category === item.code)
-      .reduce((sum, group) => sum + group.count, 0) ?? 0;
-    return { ...item, count, percentage: checker?.count ? Number((count / checker.count * 100).toFixed(1)) : 0 };
-  }).sort((a, b) => b.count - a.count) : initialScamCategories;
-  const state = checker === undefined ? "Loading…" : "Unavailable";
+
+  const grouped = new Map<string, number>();
+  for (const group of checker?.groups ?? []) {
+    grouped.set(group.category, (grouped.get(group.category) ?? 0) + group.count);
+  }
+  const backendCategories: CategoryRow[] = checker
+    ? [...grouped.entries()]
+        .filter(([, count]) => count > 0)
+        .map(([code, count]) => ({
+          code,
+          category: categoryNames[code] ?? code.replace(/_/g, " "),
+          count,
+          percentage: checker.count ? Number((count / checker.count * 100).toFixed(1)) : 0,
+        }))
+        .sort((a, b) => b.count - a.count)
+    : [];
+  const categories: CategoryRow[] = backend ? backendCategories : initialScamCategories;
+  const state = checker === undefined ? "Loading..." : "Unavailable";
+  const topCategory = categories[0];
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -43,7 +71,7 @@ export default function ScamIntelligencePage() {
               Scam Intelligence & Threat Feed
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs bg-primary-subtle text-primary border border-primary/30 font-medium">
-              M5-04 · Canonical X-13 Taxonomy
+              M5-04 - Canonical X-13 Taxonomy
             </span>
           </div>
           <p className="text-sm text-text-muted mt-1">
@@ -56,20 +84,32 @@ export default function ScamIntelligencePage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
           <div className="text-sm font-medium text-text-muted">Total checks classified</div>
-          <div className="text-3xl font-bold text-text mt-2">{backend ? checker?.count ?? state : 900}</div>
-          <div className="text-xs text-text-muted mt-1">Categorized under X-13 contract</div>
+          <div className="text-3xl font-bold text-text mt-2">
+            {backend ? (checker ? new Intl.NumberFormat("en-LK").format(checker.count) : state) : 900}
+          </div>
+          <div className="text-xs text-text-muted mt-1">
+            {backend ? "Retained checks in the last 30 days" : "Categorized under X-13 contract"}
+          </div>
         </div>
 
         <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
           <div className="text-sm font-medium text-text-muted">Top category</div>
-          <div className="text-3xl font-bold text-primary mt-2">{backend ? (checker ? (checker.count ? categories[0].category : "No checks") : state) : "Phishing"}</div>
-          <div className="text-xs text-text-muted mt-1">{backend ? (checker?.count ? `${categories[0].percentage}% of retained checks` : "Last 30 days") : "45.5% of submitted checks"}</div>
+          <div className="text-3xl font-bold text-primary mt-2">
+            {backend ? (checker ? (topCategory ? topCategory.category : "No checks") : state) : "Phishing"}
+          </div>
+          <div className="text-xs text-text-muted mt-1">
+            {backend
+              ? (checker?.count && topCategory ? `${topCategory.percentage}% of retained checks` : "Last 30 days")
+              : "45.5% of submitted checks"}
+          </div>
         </div>
 
         <div className="bg-surface rounded-xl border border-border-subtle p-5 shadow-sm">
           <div className="text-sm font-medium text-text-muted">High-concern flagged</div>
           <div className="text-3xl font-bold text-danger mt-2">{backend ? "Unavailable" : "727"}</div>
-          <div className="text-xs text-text-muted mt-1">Triggered security warnings</div>
+          <div className="text-xs text-text-muted mt-1">
+            {backend ? "Not recorded by the shared backend" : "Triggered security warnings"}
+          </div>
         </div>
       </div>
 
@@ -94,14 +134,23 @@ export default function ScamIntelligencePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle">
-              {backend && !checker && <tr><td className="px-5 py-4 text-text-muted" colSpan={5} role="status">{state}</td></tr>}
+              {backend && !checker && (
+                <tr><td className="px-5 py-4 text-text-muted" colSpan={5} role="status">{state}</td></tr>
+              )}
+              {backend && checker && categories.length === 0 && (
+                <tr><td className="px-5 py-4 text-text-muted" colSpan={5} role="status">
+                  No retained checks were recorded in the last 30 days.
+                </td></tr>
+              )}
               {(!backend || checker) && categories.map((cat) => (
                 <tr key={cat.code} className="hover:bg-background transition">
                   <td className="px-5 py-3.5 font-semibold text-text">{cat.category}</td>
                   <td className="px-4 py-3.5 text-xs font-mono text-text-muted">{cat.code}</td>
                   <td className="px-4 py-3.5 text-right font-medium text-text">{cat.count}</td>
                   <td className="px-4 py-3.5 text-right font-medium text-primary">{cat.percentage}%</td>
-                  <td className="px-5 py-3.5 text-right font-semibold text-danger">{backend ? "—" : cat.flaggedHighRisk}</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-danger">
+                    {backend ? "-" : cat.flaggedHighRisk ?? "-"}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -116,24 +165,33 @@ export default function ScamIntelligencePage() {
           {backend ? "Trend and anomaly rules are unavailable." : "Synthetic example of a spike and an anomaly alert."}
         </p>
 
-        <div className="mt-6 flex items-end justify-between gap-3 h-36 border-b border-border-subtle pb-2">
-          {!backend && dailyVolume.map((item) => (
-            <div key={item.day} className="flex-1 flex flex-col items-center gap-1.5">
-              <span className={`text-xs font-semibold ${item.count >= 80 ? "text-danger" : "text-text"}`}>
-                {item.count}
-              </span>
-              <div className="w-full bg-background h-24 rounded-t-sm flex items-end">
-                <div
-                  style={{ height: `${(item.count / 90) * 100}%` }}
-                  className={`w-full rounded-t-sm transition-all ${
-                    item.count >= 80 ? "bg-warning" : "bg-primary"
-                  }`}
-                ></div>
+        {backend ? (
+          <div className="mt-6 rounded-lg border border-dashed border-border-subtle bg-background p-4">
+            <p className="text-sm font-semibold text-text-muted">Unavailable</p>
+            <p className="text-xs text-text-muted mt-1">
+              Daily evaluation buckets and anomaly rules are not recorded by the shared backend yet.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-6 flex items-end justify-between gap-3 h-36 border-b border-border-subtle pb-2">
+            {dailyVolume.map((item) => (
+              <div key={item.day} className="flex-1 flex flex-col items-center gap-1.5">
+                <span className={`text-xs font-semibold ${item.count >= 80 ? "text-danger" : "text-text"}`}>
+                  {item.count}
+                </span>
+                <div className="w-full bg-background h-24 rounded-t-sm flex items-end">
+                  <div
+                    style={{ height: `${(item.count / 90) * 100}%` }}
+                    className={`w-full rounded-t-sm transition-all ${
+                      item.count >= 80 ? "bg-warning" : "bg-primary"
+                    }`}
+                  ></div>
+                </div>
+                <span className="text-[11px] text-text-muted mt-1">{item.day}</span>
               </div>
-              <span className="text-[11px] text-text-muted mt-1">{item.day}</span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

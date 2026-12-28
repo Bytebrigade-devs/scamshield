@@ -68,13 +68,13 @@ Staff API responses carry no database keys. The server verifies every staff requ
 
 ## Approvals and customer wording
 
-- M2: Review customer support navigation before release. The page and all customer ticket endpoints require backend mode, and the account navigation has no support link. Verify the suspend/restore contract, stale/legacy suspensions and checker entitlement in isolation. Existing M2 writes compare previous state so a concurrent suspension survives stale checkout or cancellation.
+- M2: Review customer support navigation before release. The page and all customer ticket endpoints are enabled in backend mode (default) and disabled in demo mode, and the account navigation has no support link. Verify the suspend/restore contract, stale/legacy suspensions and checker entitlement in isolation. Existing M2 writes compare previous state so a concurrent suspension survives stale checkout or cancellation.
 - M1: Review the proposed customer wording **“Tell us how we can help. Keep passwords, codes, vault entries, and scam message text out of your request.”** Confirm labels for category, subject and reply before publishing navigation.
-- Steward and team: Approve grants, admin/support roles, in-app replies, lifecycle/retention and handling of older records. Confirm the schemas of the ledger and checker sources. Do not enable live backend mode until the ordered SQL and access checks have been reviewed.
+- Steward and team: Approve grants, admin/support roles, in-app replies, lifecycle/retention and handling of older records. Confirm the schemas of the ledger and checker sources. Backend mode is the default; review the ordered SQL and access checks before expanding live staff accounts and support rollout.
 
 ## Verification and rollback
 
-Run `bash scripts/check-m5-sql-local.sh` in the isolated Docker setup. It checks cross-account isolation, roles, rollback when audit insertion fails, ticket replies/resolution, invalid reactivation, and aggregate privacy. Run the admin/subscription tests, lint and typecheck. Build with `NEXT_PUBLIC_M5_MODE=backend` and run `node scripts/check-m5-browser.cjs` against synthetic Auth/RPC responses. A browser test with stubs does not prove live Supabase permissions.
+Run `bash scripts/check-m5-sql-local.sh` in the isolated Docker setup. It checks cross-account isolation, roles, rollback when audit insertion fails, ticket replies/resolution, invalid reactivation, and aggregate privacy. Run the admin/subscription tests, lint and typecheck. Build with the default backend mode (`NEXT_PUBLIC_M5_MODE=backend` or unset) and run `node scripts/check-m5-browser.cjs` against synthetic Auth/RPC responses. A browser test with stubs does not prove live Supabase permissions.
 
 Before any approved application, make a backup and review Auth claims, existing object signatures and exact M2/M4 schema state. Verify public, ordinary-customer, support and admin access with separately approved accounts. Coordinate this on shared-dev because it serves the deployed application. If rollout fails, first disable the new application routes or restore the previous app version with the steward. Disable new procedure execute grants in reverse dependency order and preserve M5 data for review. Do not drop audit or support records as a first response. For a corrective-only rollback, reverse 0013–0011 with reviewed SQL, preserve audit history, and verify installed definitions against the 340e7bc baseline. Restore the prior assignee FK only after checking for concurrent data changes. Removing the recovery function does not change already recovered subscriptions; review them individually. Remove no M2/M4 objects. Never blanket-reactivate users as rollback.
 
@@ -106,7 +106,7 @@ The sample rolls back by default. For a separately authorized recovery, confirm 
 
 ## Positive-path verification for the steward
 
-Keep `NEXT_PUBLIC_M5_MODE=backend` disabled on the shared deployment pending rollout approval. Customer support also awaits M2 navigation review, the retention decision and M1 privacy wording confirmation. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
+Backend mode is the default on the shared deployment. Set `NEXT_PUBLIC_M5_MODE=demo` only for an isolated synthetic preview. Customer support also awaits M2 navigation review, the retention decision and M1 privacy wording confirmation. Run the following only after written approval for the two identities, test records and environment. Use an approved isolated client and record results without copying credentials, ticket contents or personal data.
 
 1. Prepare one approved admin and one approved support account, with roles assigned through the controlled Auth Admin workflow. Verify each account signs in and the other role's privileges are absent.
 2. As both roles, open the directory and search for the two approved accounts. Verify rows contain only the approved projection. Confirm support cannot export.

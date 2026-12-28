@@ -9,8 +9,9 @@ import {
 } from "@/lib/seed-data";
 
 import { downloadAdminCsv } from "@/lib/admin/download-admin-csv";
+import { m5BackendMode } from "@/lib/m5-mode";
 
-const useBackend = process.env.NEXT_PUBLIC_M5_MODE === "backend";
+const useBackend = m5BackendMode;
 
 type SubscriptionOverview = {
   activeSubscribers: number;
@@ -141,7 +142,7 @@ export default function AdminOverviewPage() {
           <h1 className="text-2xl font-bold tracking-tight text-text">Overview</h1>
           <p className="text-sm text-text-muted mt-0.5">
             {useBackend
-              ? "Signup, subscription and available operations counts use the backend. The weekly checker chart remains a synthetic preview."
+              ? "Signup, subscription, product and available operations counts read from the backend. Unsupported charts show unavailable."
               : "Synthetic data only. Last 30 days (Sep 21 to Oct 20, 2026)."}
           </p>
         </div>
@@ -312,36 +313,47 @@ export default function AdminOverviewPage() {
         <div className="bg-surface rounded-xl border border-border-subtle p-6 shadow-sm">
           <div>
             <h2 className="text-base font-bold text-text">Scam checks per week</h2>
-            <p className="text-xs text-text-muted mt-0.5">Usage counts from the checker (total 900)</p>
+            <p className="text-xs text-text-muted mt-0.5">
+              {useBackend ? "Weekly buckets are not recorded by the backend." : "Usage counts from the checker (total 900)"}
+            </p>
           </div>
 
-          <div className="mt-8">
-            <div className="flex items-end justify-between gap-4 h-44 pt-6 pb-2 border-b border-border-subtle">
-              {initialScamChecksPerWeek.map((item) => {
-                const heightPct = (item.checks / 280) * 100;
-                return (
-                  <div key={item.week} className="flex-1 flex flex-col items-center gap-2 group">
-                    <span className="text-xs font-semibold text-text group-hover:text-primary">
-                      {item.checks}
-                    </span>
-                    <div className="w-full max-w-[64px] bg-background rounded-t-sm h-full flex items-end">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className="w-full bg-primary rounded-t-sm transition-all hover:bg-primary-hover"
-                      ></div>
+          {useBackend ? (
+            <div className="mt-8 rounded-lg border border-dashed border-border-subtle bg-background p-4">
+              <p className="text-sm font-semibold text-text-muted">Unavailable</p>
+              <p className="text-xs text-text-muted mt-1">
+                The shared backend exposes retained check counts for the selected window ({productMetrics?.checker?.count ?? "Unavailable"}) but not weekly buckets. No weekly trend is shown.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-8">
+              <div className="flex items-end justify-between gap-4 h-44 pt-6 pb-2 border-b border-border-subtle">
+                {initialScamChecksPerWeek.map((item) => {
+                  const heightPct = (item.checks / 280) * 100;
+                  return (
+                    <div key={item.week} className="flex-1 flex flex-col items-center gap-2 group">
+                      <span className="text-xs font-semibold text-text group-hover:text-primary">
+                        {item.checks}
+                      </span>
+                      <div className="w-full max-w-[64px] bg-background rounded-t-sm h-full flex items-end">
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className="w-full bg-primary rounded-t-sm transition-all hover:bg-primary-hover"
+                        ></div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <div className="flex justify-between text-[11px] text-text-muted mt-2 px-1">
+                {initialScamChecksPerWeek.map((item) => (
+                  <span key={item.week} className="truncate text-center">
+                    {item.week}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="flex justify-between text-[11px] text-text-muted mt-2 px-1">
-              {initialScamChecksPerWeek.map((item) => (
-                <span key={item.week} className="truncate text-center">
-                  {item.week}
-                </span>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Product health */}
