@@ -13,6 +13,7 @@
 
 import Link from "next/link";
 
+import { ModuleNav } from "@/components/site/ModuleNav";
 import { useChecker } from "./provider";
 
 const DEMO_NOTICE_STYLE: React.CSSProperties = {
@@ -44,6 +45,7 @@ export function CheckerShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className="checker">
+        <ModuleNav />
         <p role="note" style={DEMO_NOTICE_STYLE}>
           {notice}
         </p>
