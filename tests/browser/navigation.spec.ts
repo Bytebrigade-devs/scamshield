@@ -54,6 +54,12 @@ test("module navigation shows account for signed-in user and admin only for staf
   await expect(nav.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
 });
 
+test("legacy signup preview redirects to real signup page", async ({ page }) => {
+  await page.goto("/signup-preview");
+  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page.getByRole("heading", { name: "Create your account", exact: true })).toBeVisible();
+});
+
 test("module navigation fits phone viewport without widening page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

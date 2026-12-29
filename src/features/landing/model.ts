@@ -172,7 +172,7 @@ export function makeHandoff(
 export function safeSignupPath(v: string | undefined): string {
   return v && /^\/(?!\/)[A-Za-z0-9/_-]*$/.test(v) && v !== "/"
     ? v
-    : "/signup-preview/";
+    : "/signup";
 }
 
 export function exitPromptEligible(progress: Progress, clientY: number) {

@@ -1,4 +1,5 @@
-import { Signup } from "@/features/landing/screens";
-export default function Page() {
-  return <Signup />;
+import { redirect } from "next/navigation";
+
+export default function SignupPreviewPage() {
+  redirect("/signup");
 }
