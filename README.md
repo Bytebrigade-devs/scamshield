@@ -81,7 +81,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open http://127.0.0.1:3000/ for the landing page, then `/onboarding`, `/benefits`, `/share`, `/privacy` and `/signup-preview`. Module 1 is part of the shared application, with one root manifest, pnpm lockfile, font and theme. The signup preview creates no account; M2's actual signup route is not connected.
+Open http://127.0.0.1:3000/ for the landing page, then `/onboarding`, `/benefits`, `/share`, `/privacy` and `/signup`. Module 1 is part of the shared application, with one root manifest, pnpm lockfile, font and theme. The signup handoff uses M2's connected account signup route; the legacy `/signup-preview` URL redirects to `/signup`.
 
 ```bash
 pnpm test:m1

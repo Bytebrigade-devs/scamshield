@@ -29,7 +29,7 @@ Source priority: Module 01 report and supplied UI PDF for this module; combined 
 8. Resume → `/onboarding/`, valid saved answers
 9. Required-answer error → submit without selecting an answer
 10. Save failure → storage notice and retry; current answers remain in memory
-11. Completion / signup boundary → `/signup-preview/`
+11. Completion / signup boundary → `/signup` (legacy `/signup-preview/` redirects to `/signup`)
 12. Link copied → `/share/`, successful copy state
 
 ## Implementation choices needing shared review

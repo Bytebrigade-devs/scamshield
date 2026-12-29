@@ -105,7 +105,7 @@ test("signup target stays on a configured internal path", () => {
     "/signup/?answers=x",
     "/../x",
   ])
-    assert.equal(safeSignupPath(v), "/signup-preview/");
+    assert.equal(safeSignupPath(v), "/signup");
 });
 test("benefits use preferred tool and fallback interest without a safety score", () => {
   assert.equal(preferredTool({ tool: "vault" }), "vault");

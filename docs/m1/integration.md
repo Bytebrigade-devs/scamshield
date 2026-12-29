@@ -4,7 +4,7 @@ These are implemented **draft** frontend contracts. They require review by the o
 
 ## Module 2 signup
 
-Default target: `/signup-preview/`, an honest boundary/preview page. Set `NEXT_PUBLIC_SIGNUP_PATH=/signup` before building only when that same-origin route exists in the shared application. External URLs, protocol-relative URLs and query parameters are rejected. M2 must supply the production route in the shared app before enabling it.
+Default target: `/signup`, M2's real signup route in the shared application. The legacy `/signup-preview/` route redirects to `/signup`. `NEXT_PUBLIC_SIGNUP_PATH` may still override the target with another same-origin route; external URLs, protocol-relative URLs and query parameters are rejected.
 
 Immediately before navigating, M1 validates completion and writes `scamshield.m1.handoff.v1` to localStorage:
 
@@ -55,4 +55,4 @@ The privacy page clears all five Module 01 storage keys. Re-entering an incoming
 
 Routes live in `src/app/(marketing)/`; the group does not add a URL prefix. The group layout mounts JourneyProvider only for M1, consumes the root font and tokens, and imports styles scoped to `.m1-app`. The root app owns the single Tailwind import. No second app, package manifest, lockfile, Next config, font copy or offline router remains.
 
-`/` is the landing page; `/vault` remains M3's entry. `/signup-preview` is explicitly a local boundary and does not reserve M2's `/signup` route. Configure the M2 target only after X-02 contract agreement and route availability. No event delivery or backend score work is included. The root dynamic-app build is retained; static export, trailingSlash and worker overrides were removed with the standalone app.
+`/` is the landing page; `/vault` remains M3's entry. The signup handoff uses M2's `/signup` route; the old `/signup-preview` URL redirects there so existing links do not land on a stale preview. No event delivery or backend score work is included. The root dynamic-app build is retained; static export, trailingSlash and worker overrides were removed with the standalone app.

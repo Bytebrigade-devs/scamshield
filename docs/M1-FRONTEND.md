@@ -20,12 +20,12 @@ On macOS/Linux with nvm installed, `nvm install` and `nvm use` select `.nvmrc`. 
 | `/benefits` | Preference-based feature introduction; no safety score |
 | `/share` | Optional referral link, clipboard/manual copy and Web Share |
 | `/privacy` | Retention disclosure and clearing all five M1 storage keys |
-| `/signup-preview` | Explicit M2 boundary; no account creation or payment |
+| `/signup-preview` | Redirects to M2's real `/signup` route |
 | `/vault` | Existing M3 frontend, retained |
 
 The `(marketing)` route group adds no URL prefix. Its nested layout mounts `JourneyProvider` only for M1. Styles are scoped to `.m1-app`, and the existing root skip link targets each screen's `main` landmark. Browser storage is restored after hydration with cancellation on unmount. M1 does not mount providers or apply styles to the vault.
 
-The home route now shows the landing page. M3's direct `/vault` routes and instructions are retained. `/signup-preview` deliberately leaves `/signup` available for M2; switch the public signup-path setting only after that route and the X-02 contract are agreed. M1-06 analytics delivery is **blocked on X-02**, not implemented. The default-off DOM event hook is a local prototype only. Experiments and referral sharing are local prototypes pending owner agreement. No Supabase, AI or payment credentials are needed.
+The home route now shows the landing page. M3's direct `/vault` routes and instructions are retained. Signup handoff now targets M2's `/signup` route; the legacy `/signup-preview` route redirects to `/signup`. M1-06 analytics delivery is **blocked on X-02**, not implemented. The default-off DOM event hook is a local prototype only. Experiments and referral sharing are local prototypes pending owner agreement.
 
 ```sh
 pnpm test:m1
