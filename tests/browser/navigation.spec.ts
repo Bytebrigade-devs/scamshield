@@ -60,6 +60,25 @@ test("legacy signup preview redirects to real signup page", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Create your account", exact: true })).toBeVisible();
 });
 
+test("recovery and support pages keep a path home and back after sign-in", async ({ page }) => {
+  for (const route of ["/forgot-password", "/reset-password"]) {
+    await page.goto(route);
+    await expect(page.getByRole("link", { name: "ScamShield", exact: true })).toHaveAttribute("href", "/");
+    await expect(page.locator("#main")).toHaveCount(1);
+  }
+  await page.goto("/account/support");
+  await expect(page.getByRole("link", { name: "Open sign-in" })).toHaveAttribute(
+    "href",
+    "/login?next=%2Faccount%2Fsupport",
+  );
+  await page.goto("/login?next=%2Faccount%2Fsupport");
+  await expect(page.getByRole("link", { name: "Sign up", exact: true })).toHaveAttribute(
+    "href",
+    "/signup?next=%2Faccount%2Fsupport",
+  );
+  await expect(page.locator("#main")).toHaveCount(1);
+});
+
 test("module navigation fits phone viewport without widening page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
