@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { assembleSummary, type ScamLookup } from "@/features/safety-score/assemble";
+import { applyScore, SCORE_POLICY } from "@/features/safety-score/scoring";
+import type { SafetySummary } from "@/features/safety-score/model";
 import { createHistoryRoute } from "@/lib/scam-checker/boundary/history-route";
 import type { M2SubscriptionDecision } from "@/lib/scam-checker/boundary/m2-entitlement-adapter";
 import type { StoredHistoryEntry } from "@/lib/scam-checker/boundary/persistence-port";
-import { getSubscriptionContext } from "@/lib/subscription-server";
+import { getSubscriptionContext, subscriptionWriter } from "@/lib/subscription-server";
 
 import { selection } from "../feedback-support";
 
@@ -44,8 +46,8 @@ async function latestCheck(session: M2SubscriptionDecision, userId: string): Pro
 /**
  * `GET /api/safety-summary` — the signed-in caller's own M6 source summary (draft contract).
  *
- * Returns no score, no vault data and no message content. The browser supplies only its
- * bearer token.
+ * Returns no vault data and no message content. A score is calculated and recorded only when
+ * the server sets `M6_SCORE_POLICY`. The browser supplies only its bearer token.
  */
 export async function GET(request: Request) {
   let context;
@@ -58,12 +60,31 @@ export async function GET(request: Request) {
   if (context.kind !== "verified") return response({ error: "Your account could not be read. Try again." }, 502);
 
   const scams = await latestCheck(context, context.user.id);
-  return response(
-    assembleSummary({
-      userId: context.user.id,
-      emailConfirmed: Boolean(context.user.email_confirmed_at),
-      scams,
-      now: Date.now(),
-    }),
-  );
+  const now = Date.now();
+  const summary = assembleSummary({
+    userId: context.user.id,
+    emailConfirmed: Boolean(context.user.email_confirmed_at),
+    scams,
+    now,
+  });
+  if (process.env.M6_SCORE_POLICY !== SCORE_POLICY) return response(summary);
+
+  const scored = applyScore(summary, now);
+  if (scored.aggregate.value !== null) await recordScore(context.user.id, scored);
+  return response(scored);
+}
+
+/** History is best effort: a storage fault must not hide the score itself. */
+async function recordScore(userId: string, summary: SafetySummary) {
+  try {
+    const { error } = await subscriptionWriter().rpc("m6_record_score", {
+      p_user_id: userId,
+      p_score: summary.aggregate.value,
+      p_complete: summary.sources.every((s) => s.state === "current"),
+      p_policy: SCORE_POLICY,
+    });
+    if (error) console.error("M6 score history was not saved.");
+  } catch {
+    console.error("M6 score history is not configured.");
+  }
 }

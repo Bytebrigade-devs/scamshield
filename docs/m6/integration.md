@@ -48,7 +48,19 @@ The server authenticates through M2, derives the user from the session, authoriz
 | passwords | Always `missing`. The vault design under review (PR #107) encrypts in the browser, so the server cannot assess password strength or reuse |
 | scams | The latest retained M4 check (time, status, mode) when `M4_DURABLE_STORE` is on; otherwise `missing` (also for a user with no subscription or trial), or `error` if the read fails. Checks that wrote no history row are not seen |
 
-The policy is `pending`, the aggregate is null and no source is scoring-eligible. No history is stored and no migration is needed. The five-minute `freshUntil` is only a view refresh deadline, not an approved freshness rule. M2 and M4 owners have not yet accepted these reads.
+With `M6_SCORE_POLICY` unset the policy is `pending`, the aggregate is null, no source is scoring-eligible and no history is stored. The five-minute `freshUntil` is only a view refresh deadline, not an approved freshness rule. M2 and M4 owners have not yet accepted these reads.
+
+### Draft score `m6-draft-v1` (awaiting team approval)
+
+| Source | Points | Earned when |
+| --- | --- | --- |
+| Account | 30 | Email is confirmed |
+| Passwords | 40 | Never yet: no data reaches M6, and the formula is undecided |
+| Scam check | 30 | The latest saved check is 30 days old or less and was not `unavailable` |
+
+A missing source counts as zero and the score is marked incomplete, with no band. A failed source produces no score. Running a check shows recent use, not safe behaviour.
+
+Set `M6_SCORE_POLICY=m6-draft-v1` after approval and after applying `supabase/drafts/M6-migration-0001-draft.sql`. The summary request then records one score per user per UTC day. `GET /api/safety-score/history` returns the caller's last 90 days. `m6_purge_score_history()` is not scheduled.
 
 ## Display conditions and pending decisions
 
