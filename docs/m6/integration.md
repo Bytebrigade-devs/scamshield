@@ -34,9 +34,33 @@ Map `as_of` to `observedAt`; `available` to current only while the separately su
 
 `NEXT_PUBLIC_M6_API_PATH=/api/safety-summary/` accepts only a same-origin `/api/` path without a query. GET uses same-origin credentials, no-store caching and a ten-second abort deadline. The browser supplies no identity, counts or score. 401 requests sign-in, 403 reports access unavailable, malformed/network failures suppress results. Refresh clears the prior aggregate while loading.
 
-The existing root envelope is `{version: 1, generatedAt, policy: {status, version}, aggregate: {value, band}, sources}`. Exactly three unique source IDs are required: account, passwords, scams. Each source has `id`, `state`, `observedAt`, `freshUntil`, `version`, `scoringEligible`, `metrics`, `limitations`; scams additionally requires `evidence`. Unknown root/source/metric keys are rejected. Source explanation strings are rendered as plain text. The new fields are a draft assembly boundary only; no backend route is implemented by M6.
+The existing root envelope is `{version: 1, generatedAt, policy: {status, version}, aggregate: {value, band}, sources}`. Exactly three unique source IDs are required: account, passwords, scams. Each source has `id`, `state`, `observedAt`, `freshUntil`, `version`, `scoringEligible`, `metrics`, `limitations`; scams additionally requires `evidence`. Unknown root/source/metric keys are rejected. Source explanation strings are rendered as plain text. The new fields are a draft assembly boundary only; the draft route is described under Backend below.
 
 The server authenticates through M2, derives the user from the session, authorizes each retrieval and enforces ownership/RLS. It must never return vault records, passwords, usernames, notes, keys, payment data or submitted messages. Do not accept a demo checklist as protective evidence. No source summary is persisted by this UI.
+
+## Backend (draft, 29 December 2026)
+
+`GET /api/safety-summary` implements the envelope above for the signed-in user. It needs the Supabase variables M2 already uses, and the browser enables it with `NEXT_PUBLIC_M6_API_PATH=/api/safety-summary`. The browser sends the Supabase access token as a bearer header, like the other account APIs. This replaces the cookie-only request described above.
+
+| Source | What the endpoint reports |
+| --- | --- |
+| account | `emailConfirmed` from the verified Auth user |
+| passwords | Always `missing`. The vault design under review (PR #107) encrypts in the browser, so the server cannot assess password strength or reuse |
+| scams | The latest retained M4 check (time, status, mode) when `M4_DURABLE_STORE` is on; otherwise `missing` (also for a user with no subscription or trial), or `error` if the read fails. Checks that wrote no history row are not seen |
+
+With `M6_SCORE_POLICY` unset the policy is `pending`, the aggregate is null, no source is scoring-eligible and no history is stored. The five-minute `freshUntil` is only a view refresh deadline, not an approved freshness rule. M2 and M4 owners have not yet accepted these reads.
+
+### Draft score `m6-draft-v1` (awaiting team approval)
+
+| Source | Points | Earned when |
+| --- | --- | --- |
+| Account | 30 | Email is confirmed |
+| Passwords | 40 | Never yet: no data reaches M6, and the formula is undecided |
+| Scam check | 30 | The latest saved check is 30 days old or less and was not `unavailable` |
+
+A missing source counts as zero and the score is marked incomplete, with no band. A failed source produces no score. Running a check shows recent use, not safe behaviour.
+
+Set `M6_SCORE_POLICY=m6-draft-v1` after approval and after applying `supabase/drafts/M6-migration-0001-draft.sql`. The summary request then records one score per user per UTC day. `GET /api/safety-score/history` returns the caller's last 90 days. `m6_purge_score_history()` is not scheduled.
 
 ## Display conditions and pending decisions
 

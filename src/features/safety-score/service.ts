@@ -12,6 +12,7 @@ export class SummaryError extends Error {
 export async function fetchSummary(
   configuredPath: string,
   signal?: AbortSignal,
+  accessToken?: string,
 ): Promise<SafetySummary> {
   const path = safeApiPath(configuredPath);
   if (!path)
@@ -24,7 +25,10 @@ export async function fetchSummary(
     response = await fetch(path, {
       credentials: "same-origin",
       cache: "no-store",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       signal,
     });
   } catch {

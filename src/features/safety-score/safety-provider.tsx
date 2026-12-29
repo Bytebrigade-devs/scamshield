@@ -17,6 +17,7 @@ import {
 } from "./model";
 import { makeSummary, type Scenario } from "./fixtures";
 import { fetchSummary, SummaryError } from "./service";
+import { getSupabase } from "@/lib/supabase";
 type Mode = "demo" | "integration";
 type State = {
   ready: boolean;
@@ -41,6 +42,15 @@ type State = {
 };
 const Context = createContext<State | null>(null);
 const apiPath = process.env.NEXT_PUBLIC_M6_API_PATH || "";
+/** Without a session or account configuration the endpoint answers 401. */
+async function accessToken() {
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    return data.session?.access_token;
+  } catch {
+    return undefined;
+  }
+}
 export function SafetyProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [ready, setReady] = useState(false);
@@ -130,7 +140,7 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
                   : "The summary service is unavailable in this simulated error state.",
             );
           const data = apiPath
-            ? await fetchSummary(apiPath, controller.signal)
+            ? await fetchSummary(apiPath, controller.signal, await accessToken())
             : makeSummary(scenario);
           if (active) {
             setSummary(data);

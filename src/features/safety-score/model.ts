@@ -300,6 +300,25 @@ export function aggregateView(
       reason:
         "The summary timestamp cannot be validated. Request a fresh summary.",
     };
+  // The draft policy counts a missing source as zero; a failed or stale one still blocks it.
+  if (
+    summary.policy.status === "approved" &&
+    summary.policy.version === "m6-draft-v1" &&
+    summary.aggregate.value !== null &&
+    summary.sources.every((s) => {
+      const state = effectiveState(s, now);
+      return state === "missing" || (state === "current" && s.scoringEligible);
+    })
+  ) {
+    const incomplete = summary.sources.some((s) => s.state === "missing");
+    return {
+      value: summary.aggregate.value,
+      band: incomplete ? null : summary.aggregate.band,
+      reason: incomplete
+        ? "Incomplete score. Missing sources count as zero points."
+        : "Draft score calculated by the server from all three sources.",
+    };
+  }
   if (
     summary.sources.length !== 3 ||
     new Set(summary.sources.map((s) => s.id)).size !== 3 ||

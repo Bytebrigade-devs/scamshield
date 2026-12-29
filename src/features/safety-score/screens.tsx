@@ -15,6 +15,7 @@ import {
   timeLabel,
 } from "./ui";
 import { useSafety } from "./safety-provider";
+import { ScoreHistory } from "./score-history";
 import {
   allConfirmed,
   practices,
@@ -361,7 +362,7 @@ export function IntegrationPanel({ details = false }: { details?: boolean }) {
                   <h2>
                     {result.value === null
                       ? "A clearer picture needs current evidence."
-                      : result.band || "Server-supplied score"}
+                      : result.band || "Incomplete safety score"}
                   </h2>
                   <p>{result.reason}</p>
                 </div>
@@ -860,7 +861,11 @@ export function History() {
       action={<ModeTabs />}
     >
       <DemoGuard>
-        {mode === "integration" ? (
+        {mode === "integration" && process.env.NEXT_PUBLIC_M6_API_PATH ? (
+          <Card>
+            <ScoreHistory />
+          </Card>
+        ) : mode === "integration" ? (
           <Card>
             <Empty title="Integrated history is not connected" icon="chart">
               <p>
