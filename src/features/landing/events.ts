@@ -45,6 +45,15 @@ export function emitEvent(
       },
     };
     window.dispatchEvent(new CustomEvent("scamshield:m1:event", { detail }));
+    if (typeof fetch === "function" && window.location?.origin) {
+      void fetch("/api/m1/events", {
+        method: "POST",
+        credentials: "same-origin",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(detail),
+      }).catch(() => {});
+    }
   } catch {
     /* Analytics failures must never block onboarding. */
   }

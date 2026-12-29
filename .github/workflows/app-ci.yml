@@ -77,6 +77,9 @@ jobs:
       - name: Module 1 model and event tests
         if: ${{ hashFiles('tests/landing-model.test.ts') != '' }}
         run: pnpm test:m1
+      - name: Module 1 backend tests
+        if: ${{ hashFiles('tests/m1-backend.test.ts') != '' }}
+        run: pnpm test:m1-backend
       - name: Module 6 model and service tests
         if: ${{ hashFiles('tests/safety-score-model.test.ts') != '' }}
         run: pnpm test:m6
