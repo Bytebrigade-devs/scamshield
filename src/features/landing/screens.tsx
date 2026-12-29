@@ -1,4 +1,5 @@
 "use client";
+import { getSupabase } from "@/lib/supabase";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -634,16 +635,39 @@ export function Benefits() {
     </JourneyShell>
   );
 }
+async function accountReferral() {
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return null;
+    const res = await fetch("/api/m1/referral", {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const { referral } = (await res.json()) as {
+      referral: { code: string; signups: number | null };
+    };
+    const code = safeReferral(referral.code);
+    return code ? { code, signups: referral.signups } : null;
+  } catch {
+    return null;
+  }
+}
 export function Share() {
   const { handoff, handoffError } = useJourney();
   const [url, setUrl] = useState("");
+  const [tracked, setTracked] = useState<{ signups: number | null } | null>(null);
   const [status, setStatus] = useState("");
   const [copied, setCopied] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
+      if (!active) return;
+      // Signed-in users get the account code, the only kind the server can attribute.
+      const account = await accountReferral();
       if (!active) return;
       let code: string | null = null;
       try {
@@ -651,7 +675,10 @@ export function Share() {
       } catch {
         /* Browser storage and optional APIs may be unavailable. */
       }
-      if (!code) {
+      if (account) {
+        code = account.code;
+        setTracked({ signups: account.signups });
+      } else if (!code) {
         code = "ss_" + crypto.getRandomValues(new Uint32Array(2)).join("");
         try {
           localStorage.setItem("scamshield.m1.share-code", code);
@@ -718,6 +745,13 @@ export function Share() {
         </div>
         <h2>{copied ? "Link copied" : "Share ScamShield"}</h2>
         <p>Your answers are not included in this link.</p>
+        <p className="microcopy">
+          {!tracked
+            ? "Log in before sharing if you want signups from your link counted."
+            : tracked.signups === null
+              ? "This link is connected to your account."
+              : `Signups recorded from your link: ${tracked.signups}`}
+        </p>
         <label className="input-label" htmlFor="referral-link">
           Your referral link
         </label>
@@ -851,20 +885,27 @@ export function Privacy() {
         <section>
           <h2>Continuing to signup</h2>
           <p>
-            Module 2 receives a browser-local draft context containing your
-            interest category, completion indicator, optional referral code and
-            a 30-minute expiry. The signup module must validate this context. It
-            does not grant an account, subscription or safety score.
+            When you continue to signup, this browser holds your interest
+            category, completion indicator, optional referral code and a
+            30-minute expiry. If you sign in on this browser within that time,
+            these are saved to your account on our server, together with which
+            referral link you used. They do not grant a subscription or safety
+            score.
+          </p>
+          <p>
+            If you share ScamShield while signed in, we store a referral code for
+            your account and show you only the number of signups. Both are
+            removed if the account is deleted.
           </p>
         </section>
         <section>
           <h2>Analytics and other services</h2>
           <p>
-            Analytics are disabled by default. A developer can enable a minimal
-            browser event hook after the team reviews it. This download does not
-            send events to a server. Events exclude answers, private messages,
-            passwords and full URLs. This frontend makes no AI, authentication
-            or database requests.
+            {process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === "true"
+              ? "Analytics are on. Introduction events are sent to our server, which stores the event name, step, button position, variant, whether a referral was involved and the time, with no account or IP address. Hosting providers may keep their own request logs."
+              : "Analytics are off, so introduction events are not sent or stored."}{" "}
+            Events exclude answers, private messages, passwords and full URLs.
+            The introduction makes no AI requests.
           </p>
         </section>
         <section>
@@ -872,7 +913,8 @@ export function Privacy() {
           <p>
             Never enter passwords, financial details or private messages into
             onboarding. Clear saved data below to remove your progress, signup
-            context, referral and experiment data from this browser. If storage
+            context, referral and experiment data from this browser. It does not
+            remove anything already saved to an account or sent to us. If storage
             is blocked, the app explains that changes may only last in the open
             tab.
           </p>

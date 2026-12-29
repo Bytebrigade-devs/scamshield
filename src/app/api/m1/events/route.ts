@@ -20,7 +20,9 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (text.length > 1024) return json({ error: "Event is too large." }, 413);
+    body = JSON.parse(text);
   } catch {
     return json({ error: "Invalid JSON event payload." }, 400);
   }
@@ -30,22 +32,26 @@ export async function POST(request: Request) {
     return json({ error: "Unsupported funnel event shape." }, 400);
   }
 
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (
+    process.env.NEXT_PUBLIC_ANALYTICS_ENABLED !== "true" ||
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.SUPABASE_SERVICE_ROLE_KEY
+  ) {
     return json({ accepted: true, persisted: false }, 202);
   }
 
   try {
-    const db = subscriptionWriter();
-    const { error } = await db.from("m1_funnel_events").insert({
-      event_name: parsed.name,
-      step: parsed.step,
-      variant: parsed.variant,
-      placement: parsed.placement,
-      has_referral: parsed.hasReferral,
+    const { data, error } = await subscriptionWriter().rpc("m1_record_event", {
+      p_name: parsed.name,
+      p_step: parsed.step,
+      p_variant: parsed.variant,
+      p_placement: parsed.placement,
+      p_has_referral: parsed.hasReferral,
     });
     if (error) {
       return json({ accepted: true, persisted: false }, 202);
     }
+    if (data !== true) return json({ error: "Too many events. Try again later." }, 429);
     return json({ accepted: true, persisted: true }, 201);
   } catch {
     return json({ accepted: true, persisted: false }, 202);

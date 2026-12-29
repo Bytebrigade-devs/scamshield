@@ -37,7 +37,17 @@ window.addEventListener('scamshield:m1:event', (event) => {
 
 The shape is `{ version: 1, name, timestamp, context }`. Event names: `landing_view`, `cta_click`, `onboarding_started`, `onboarding_step_completed`, `onboarding_completed`, `signup_handoff_clicked`, `referral_link_copied`, `referral_visit`, `experiment_exposure`.
 
-Context only allows step 1–3, variant A/B, CTA placement header/hero/footer and a boolean referral indicator. It never includes answer values, referral codes, raw URLs, passwords or messages. The adapter does not queue or transmit events. A failed listener must not control onboarding. M5 must agree consent, deduplication, eligible visitors, retention and transport; navigation events can repeat on revisit.
+Context only allows step 1–3, variant A/B, CTA placement header/hero/footer and a boolean referral indicator. It never includes answer values, referral codes, raw URLs, passwords or messages. When analytics are enabled, the adapter also posts each event to the M1 endpoint without queueing or retrying. A failed listener must not control onboarding. M5 must agree consent, deduplication, eligible visitors, retention and transport; navigation events can repeat on revisit.
+
+## Backend (draft, 29 December 2026)
+
+Apply `supabase/drafts/M1-migration-0001-draft.sql`, then `M1-migration-0002-draft.sql`, after schema-steward review. Neither is confirmed applied to a shared database.
+
+- `POST /api/m1/events`: allowlisted anonymous events, 1 KB body limit, 600 per minute across all visitors. Stored only when `NEXT_PUBLIC_ANALYTICS_ENABLED=true` and the service-role key is set.
+- `GET/POST /api/m1/preferences`: the signed-in user's onboarding interest and referral code. The browser sends a valid handoff whenever it gains a session.
+- `GET /api/m1/referral`: the signed-in user's code and signup count. Signed-out share links use a browser-only code and are not attributed.
+
+Open: the handoff lasts 30 minutes and stays in one browser, so later or cross-device email confirmation saves nothing. Any account that signs in with a referral handoff can be attributed once, including older accounts. Event counts are not unique visitors. M5 has not agreed the X-02 contract or retention.
 
 ## A/B hook
 

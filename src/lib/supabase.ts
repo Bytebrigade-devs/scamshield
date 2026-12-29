@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { syncOnboardingHandoff } from "./m1-handoff-sync";
 
 let client: SupabaseClient | null = null;
 
@@ -15,6 +16,7 @@ export function getSupabase(): SupabaseClient {
     // authenticate admin requests. The cookie carries a token the server
     // verifies with Supabase — never a claimed role.
     client.auth.onAuthStateChange((_event, session) => {
+      void syncOnboardingHandoff(session?.access_token);
       const secure = window.location.protocol === "https:" ? "; Secure" : "";
       if (session?.access_token) {
         document.cookie = `scamshield_access_token=${session.access_token}; path=/; SameSite=Lax${secure}`;

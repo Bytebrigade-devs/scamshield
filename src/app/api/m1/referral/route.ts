@@ -43,19 +43,30 @@ export async function GET(request: Request) {
       .select("code, owner_user_id, created_at")
       .maybeSingle<ReferralRow>();
     if (insertErr || !created) {
-      return json({ error: "Referral code could not be created." }, 502);
+      // Another tab may have created the code first.
+      const { data: raced } = await auth.db
+        .from("m1_referrals")
+        .select("code, owner_user_id, created_at")
+        .maybeSingle<ReferralRow>();
+      if (!raced) return json({ error: "Referral code could not be created." }, 502);
+      row = raced;
+    } else {
+      row = created;
     }
-    row = created;
   }
 
   if (row.owner_user_id !== auth.user.id) {
     return json({ error: "Referral code could not be read." }, 502);
   }
 
+  // Null (unknown) until migration 0002 is applied.
+  const { data: signups, error: countErr } = await auth.db.rpc("m1_my_referral_signups");
+
   return json({
     referral: {
       code: row.code,
       createdAt: row.created_at,
+      signups: countErr ? null : Number(signups),
     },
   });
 }
