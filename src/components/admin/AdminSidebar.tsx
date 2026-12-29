@@ -94,6 +94,20 @@ export default function AdminSidebar() {
             <KeyRound className="w-3.5 h-3.5 text-text-muted" />
             <span>Roles and permissions</span>
           </Link>
+          <Link
+            href="/"
+            className="flex items-center gap-3 px-3.5 py-2 rounded-lg text-xs font-medium text-text-muted hover:text-text hover:bg-background transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-text-muted" />
+            <span>ScamShield home</span>
+          </Link>
+          <Link
+            href="/account/subscription"
+            className="flex items-center gap-3 px-3.5 py-2 rounded-lg text-xs font-medium text-text-muted hover:text-text hover:bg-background transition-colors"
+          >
+            <Users className="w-3.5 h-3.5 text-text-muted" />
+            <span>Your account</span>
+          </Link>
         </div>
       </div>
 

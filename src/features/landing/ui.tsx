@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { ModuleNav } from "@/components/site/ModuleNav";
 import { useJourney } from "./journey-provider";
 import { emitEvent } from "./events";
 export function Icon({
@@ -149,6 +150,7 @@ export function Footer() {
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <>
+      <ModuleNav />
       <Header />
       {children}
       <Footer />

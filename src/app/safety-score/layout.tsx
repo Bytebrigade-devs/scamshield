@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ModuleNav } from "@/components/site/ModuleNav";
 import { SafetyProvider } from "@/features/safety-score/safety-provider";
 import "./safety-score.css";
 export const metadata: Metadata = {
@@ -13,6 +14,7 @@ export default function SafetyScoreLayout({
 }) {
   return (
     <div className="m6-app">
+      <ModuleNav />
       <SafetyProvider>{children}</SafetyProvider>
     </div>
   );
