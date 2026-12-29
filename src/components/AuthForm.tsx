@@ -27,6 +27,37 @@ async function ensureProfileRow(token: string | null | undefined): Promise<void>
     /* A missing profile row is not worth failing a login over. */
   }
 }
+
+/**
+ * Consume any valid Module 1 onboarding handoff (`scamshield.m1.handoff.v1`) after login/signup
+ * and persist the interest/referral server-side without blocking authentication.
+ */
+async function syncOnboardingHandoff(token: string | null | undefined): Promise<void> {
+  if (typeof token !== "string" || token.length === 0 || typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem("scamshield.m1.handoff.v1");
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { expiresAt?: unknown } | null;
+    if (!parsed || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= Date.now()) {
+      localStorage.removeItem("scamshield.m1.handoff.v1");
+      return;
+    }
+    const res = await fetch("/api/m1/preferences", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: raw,
+    });
+    if (res.ok || res.status === 400) {
+      localStorage.removeItem("scamshield.m1.handoff.v1");
+    }
+  } catch {
+    /* Never block signup or login if handoff storage/sync is unavailable. */
+  }
+}
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Alert, Card } from "@/components/ui/Card";
@@ -190,6 +221,7 @@ export default function AuthForm({ mode, next = null, fromChecker = false }: { m
           awaitConfirmation(email.trim(), null);
           return;
         }
+        await syncOnboardingHandoff(data.session.access_token);
       } else {
         const { data: signedIn, error: signInError } = await auth.signInWithPassword({ email, password });
         if (signInError) {
@@ -203,7 +235,10 @@ export default function AuthForm({ mode, next = null, fromChecker = false }: { m
         // Now that there is a session, make sure the account has its profile row. Signup writes it on the app's own
         // route, but the `signUp` fallback and every account created before the name fields have no row — this one
         // place covers all of them, and never blocks the login.
-        await ensureProfileRow(signedIn.session?.access_token);
+        await Promise.all([
+          ensureProfileRow(signedIn.session?.access_token),
+          syncOnboardingHandoff(signedIn.session?.access_token),
+        ]);
       }
       setPassword("");
       router.push(destination);
