@@ -122,8 +122,8 @@ export default function SubscriptionPage() {
     finally { setBusy(false); }
   }
   const fmt = (value: string) => new Date(value).toLocaleString("en-LK", { timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short" });
-  if (loading) return <main className="flex min-h-screen items-center justify-center gap-3" role="status"><span className="spinner"/>Loading subscription…</main>;
-  return <main className="mx-auto max-w-2xl px-4 py-12 sm:py-16">
+  if (loading) return <main id="main" className="flex min-h-screen items-center justify-center gap-3" role="status"><span className="spinner"/>Loading subscription…</main>;
+  return <main id="main" className="mx-auto max-w-2xl px-4 py-12 sm:py-16">
     <Link href="/pricing" className="link">View plans</Link><h1 className="mt-6 text-[28px] font-bold">Your subscription</h1>
     <p className="mt-2 text-muted">Manage your simulated plan and checking access.</p>
     {email && <p className="mt-2 text-sm text-muted">Account: {email}</p>}
@@ -197,7 +197,7 @@ export default function SubscriptionPage() {
       ? <Card className="mt-6"><h2 className="text-xl font-semibold">Your activity</h2><p className="mt-2 text-sm text-muted">{activityError}</p></Card>
       : activity && <ActivityDigest entries={activity} retentionDays={sub ? retentionDaysFor(sub.billing_cycle === null ? "trial" : sub.plan) : null} nowMs={nowMs} />)}
     {DEMO_MODE && <details className="mt-6 rounded-card border border-border-subtle bg-surface p-5"><summary className="cursor-pointer font-semibold text-primary">Demo controls</summary><p className="mt-3 text-sm text-muted">Load a sample scenario for your presentation. New account clears the dummy plan so you can repeat signup, trial and payment.</p><div className="mt-4 flex flex-wrap gap-2">{([['new', 'New account'], ['active', 'Active plan'], ['trial', 'Trial account'], ['expired', 'Expired plan']] as const).map(([scenario, label]) => <Button key={scenario} variant="secondary" disabled={busy} onClick={() => void showScenario(scenario)}>{label}</Button>)}</div></details>}
-    <Button variant="text" className="mt-6" disabled={busy} onClick={logout}>Log out</Button>
+    {email && <Button variant="text" className="mt-6" disabled={busy} onClick={logout}>Log out</Button>}
   </main>;
 }
 function Row({ label, value }: { label: string; value: string }) { return <div className="flex flex-wrap justify-between gap-2 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="tabular font-medium">{value}</dd></div>; }

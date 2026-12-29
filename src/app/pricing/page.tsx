@@ -32,7 +32,7 @@ export default function PricingPage() {
     catch (e) { setError(e instanceof Error ? e.message : "Trial unavailable. Please retry."); }
     finally { setBusy(false); }
   }
-  return <main className="mx-auto max-w-6xl px-4 py-12 sm:py-16">
+  return <main id="main" className="mx-auto max-w-6xl px-4 py-12 sm:py-16">
     <Link className="link text-sm" href="/">ScamShield home</Link>
     <header className="mt-6 text-center">
       <p className="font-medium text-primary">Plans for your everyday digital safety</p>

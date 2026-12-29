@@ -213,7 +213,7 @@ export default function AuthForm({ mode, next = null, fromChecker = false }: { m
 
   const isSignup = mode === "signup";
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12">
+    <main id="main" className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12">
       <Link href="/" className="mb-6 inline-flex items-center gap-2 self-center text-lg font-bold text-brand">
         <ShieldIcon className="text-primary" /> ScamShield
       </Link>

@@ -95,11 +95,11 @@ export default function AccountSupportClient() {
 
   const selected = tickets.find((ticket) => ticket.id === ticketId);
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 text-text">
+    <main id="main" className="mx-auto max-w-3xl space-y-6 px-4 py-8 text-text">
       <h1 className="text-2xl font-bold text-text">Support</h1>
       <p className="text-text-muted">Tell us how we can help. Keep passwords, codes, vault entries, and scam message text out of your request.</p>
       {error && <p role="alert" className="text-danger">{error}</p>}
-      {error === "Sign in to use support." && <Link href="/login" className="text-primary underline hover:text-primary-hover">Open sign-in</Link>}
+      {error === "Sign in to use support." && <Link href="/login?next=%2Faccount%2Fsupport" className="text-primary underline hover:text-primary-hover">Open sign-in</Link>}
       {!ticketsReady && !error && <p role="status" className="text-text-muted">Loading requests…</p>}
       {status && <p role="status" className="text-success">{status}</p>}
       {ticketsReady && <>

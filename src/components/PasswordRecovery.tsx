@@ -115,7 +115,10 @@ export default function PasswordRecovery({ reset = false }: { reset?: boolean })
     finally { setBusy(false); }
   }
   if (!reset && step === "code") {
-    return <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12">
+    return <main id="main" className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12">
+      <Link href="/" className="mb-6 inline-flex items-center gap-2 self-center text-lg font-bold text-brand">
+        ScamShield
+      </Link>
       <Card className="p-8">
         <OtpCodeStep
           email={requestedEmail}
@@ -129,7 +132,7 @@ export default function PasswordRecovery({ reset = false }: { reset?: boolean })
       <Link href="/login" className="link mt-6 text-center">Back to login</Link>
     </main>;
   }
-  return <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12"><Card className="p-8"><h1 className="text-[28px] font-bold">{reset ? "Set a new password" : "Reset your password"}</h1>
+  return <main id="main" className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12"><Link href="/" className="mb-6 inline-flex items-center gap-2 self-center text-lg font-bold text-brand">ScamShield</Link><Card className="p-8"><h1 className="text-[28px] font-bold">{reset ? "Set a new password" : "Reset your password"}</h1>
     <p className="mt-3 text-sm text-muted">{DEMO_MODE ? "Demo only. No email is sent and no password is stored." : reset ? "Choose a new password for your account." : "We will email you a code to confirm it is you."}</p>
     {done ? <div className="mt-6 space-y-4"><Alert tone="success">Password updated. Return to login.</Alert><Link href="/login" className="link">Go to login</Link></div> : <form className="mt-6 space-y-4" onSubmit={submit}>
     <Field label={reset ? "New password" : "Email"} type={reset ? "password" : "email"} autoComplete="off" required minLength={reset ? 8 : undefined} value={value} onChange={e => setValue(e.target.value)}/>
