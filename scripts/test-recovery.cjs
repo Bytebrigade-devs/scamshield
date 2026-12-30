@@ -838,6 +838,7 @@ test('sign-in returns to the checker, and `next` can never become an open redire
   // 29 Nov 2026: the checker sends an anonymous visitor to /login?next=%2Fchecker, so `/checker` is
   // an accepted return path — and only that. Checkout keeps its previous, validated shape.
   assert.equal(checkoutPathLib.checkoutReturnPath('/checker'), '/checker');
+  assert.equal(checkoutPathLib.checkoutReturnPath('/account/support'), '/account/support');
   assert.equal(checkoutPathLib.checkoutReturnPath('/checkout?plan=guardian&cycle=monthly'), '/checkout?plan=guardian&cycle=monthly');
   for (const hostile of ['/evil', '//evil.example', 'https://evil.example', '/checker#x', '/checker?x=1', '/checkout?plan=nope&cycle=monthly', ['/checker'], undefined]) {
     assert.equal(checkoutPathLib.checkoutReturnPath(hostile), null, 'refused: ' + JSON.stringify(hostile));

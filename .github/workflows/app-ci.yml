@@ -74,3 +74,9 @@ jobs:
         run: pnpm test:vault
       - name: M2 OTP helper test
         run: pnpm test:m2
+      - name: Module 1 model and event tests
+        if: ${{ hashFiles('tests/landing-model.test.ts') != '' }}
+        run: pnpm test:m1
+      - name: Module 6 model and service tests
+        if: ${{ hashFiles('tests/safety-score-model.test.ts') != '' }}
+        run: pnpm test:m6

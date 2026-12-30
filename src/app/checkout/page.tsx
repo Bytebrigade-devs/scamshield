@@ -39,11 +39,11 @@ function Checkout() {
     catch (e) { setError(e instanceof Error ? e.message : "Payment unavailable. Please retry."); }
     finally { setBusy(false); }
   }
-  if (!isPlan(plan) || !isCycle(cycle)) return <main className="mx-auto max-w-md px-4 py-12"><Alert tone="warning">Select a plan and billing cycle first.</Alert><Link href="/pricing" className="link">View plans</Link></main>;
+  if (!isPlan(plan) || !isCycle(cycle)) return <main id="main" className="mx-auto max-w-md px-4 py-12"><Alert tone="warning">Select a plan and billing cycle first.</Alert><Link href="/pricing" className="link">View plans</Link></main>;
   const price = PLANS[plan].price[cycle];
   const discount = DEMO_MODE && promo.trim().toUpperCase() === "DEMO10" ? Math.round(price * 0.1) : 0;
   const total = price - discount;
-  return <main className="mx-auto max-w-3xl px-4 py-10 sm:py-16">
+  return <main id="main" className="mx-auto max-w-3xl px-4 py-10 sm:py-16">
     <Link href="/pricing" className="link text-sm">Back to plans</Link>
     <header className="mb-8 mt-6"><p className="font-medium text-primary">Subscription demo</p><h1 className="mt-2 text-[28px] font-bold">Complete your subscription</h1></header>
     <div className="grid items-start gap-6 md:grid-cols-2">

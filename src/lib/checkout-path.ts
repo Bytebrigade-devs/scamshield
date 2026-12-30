@@ -9,7 +9,7 @@ export function checkoutPath(plan: unknown, cycle: unknown) {
  * visitor to sign in and must bring them back to itself (29 Nov 2026); nothing else is accepted, so
  * `next` can never become an open redirect.
  */
-const RETURN_PATHS = new Set(["/checker"]);
+const RETURN_PATHS = new Set(["/checker", "/account/support"]);
 
 export function checkoutReturnPath(next: string | string[] | undefined) {
   if (typeof next !== "string" || next.includes("#")) return null;

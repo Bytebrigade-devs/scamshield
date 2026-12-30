@@ -86,7 +86,7 @@
   <!-- UC6: Suspend / Reactivate User (Red accent border) -->
   <g id="uc6">
     <ellipse cx="400" cy="475" rx="135" ry="26" fill="#f8cecc" stroke="#b85450" stroke-width="1.8" filter="url(#drawio-shadow)"/>
-    <text x="400" y="474" font-size="12" font-weight="bold" fill="#b85450" text-anchor="middle">Suspend / Reactivate User (M5-09)</text>
+    <text x="400" y="474" font-size="12" font-weight="bold" fill="#b85450" text-anchor="middle">Moderate Subscription (M5-09)</text>
     <text x="400" y="489" font-size="10" fill="#666666" text-anchor="middle">(Mandatory Justification Required)</text>
   </g>
 
@@ -220,7 +220,7 @@
     <line x1="15" y1="140" x2="355" y2="140" stroke="#d6b656" stroke-width="1"/>
     
     <text x="15" y="160" font-size="10" fill="#333333">• <tspan font-weight="bold">7-Day Rolling Baseline:</tspan> Flags deviations vs. prev 7 days</text>
-    <text x="15" y="180" font-size="10" fill="#333333">• M5-10: Only Admin can suspend accounts</text>
+    <text x="15" y="180" font-size="10" fill="#333333">• M5-10: Only Admin can suspend or reactivate</text>
     <text x="15" y="200" font-size="10" fill="#333333">• M5-11: Audit log is append-only</text>
     <text x="15" y="220" font-size="9" font-style="italic" fill="#274e13">🔒 Zero Raw-Content: Plaintext passwords &amp; messages excluded</text>
   </g>

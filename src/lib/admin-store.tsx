@@ -26,6 +26,23 @@ import {
   generateAnalyticsCsv,
   generateAuditCsv,
 } from "./csv-export";
+import { m5BackendMode } from "./m5-mode";
+
+const backendMode = m5BackendMode;
+const emptyOverviewMetrics: OverviewMetrics = {
+  totalSignups: 0,
+  signupsGrowthPct: 0,
+  activePaidSubscribers: 0,
+  activePaidGrowth: 0,
+  mockRevenueLKR: 0,
+  revenueGrowthPct: 0,
+  scamChecks: 0,
+  scamChecksGrowthPct: 0,
+  openSupportCount: 0,
+  suspendedCount: 0,
+  totalVaultEntriesCount: 0,
+  avgSafetyScore: null,
+};
 
 interface AdminContextType {
   currentRole: AdminRole;
@@ -56,7 +73,7 @@ export function AdminProvider({
   initialRole?: AdminRole;
 }) {
   const [currentRole, setCurrentRoleState] = useState<AdminRole>(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_role_v3");
       if (saved === "admin" || saved === "support" || saved === "none") {
         return saved as AdminRole;
@@ -66,6 +83,7 @@ export function AdminProvider({
   });
 
   const setCurrentRole = (role: AdminRole) => {
+    if (backendMode) return;
     setCurrentRoleState(role);
     if (typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_role_v3", role);
@@ -79,14 +97,16 @@ export function AdminProvider({
       ? "Support admin"
       : "Standard user";
 
-  const adminEmail =
-    currentRole === "admin"
-      ? "superadmin@scamshield.test"
-      : currentRole === "support"
-      ? "support@scamshield.test"
-      : "user@example.test";
+  const adminEmail = backendMode
+    ? ""
+    : currentRole === "admin"
+    ? "superadmin@scamshield.test"
+    : currentRole === "support"
+    ? "support@scamshield.test"
+    : "user@example.test";
 
   const [users, setUsers] = useState<AdminUser[]>(() => {
+    if (backendMode) return [];
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_users_v3");
       if (saved) {
@@ -97,6 +117,7 @@ export function AdminProvider({
   });
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => {
+    if (backendMode) return [];
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_audit_v3");
       if (saved) {
@@ -107,6 +128,7 @@ export function AdminProvider({
   });
 
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(() => {
+    if (backendMode) return [];
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_tickets_v3");
       if (saved) {
@@ -117,6 +139,7 @@ export function AdminProvider({
   });
 
   const [systemAlerts, setSystemAlerts] = useState<SystemAlert[]>(() => {
+    if (backendMode) return [];
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("scamshield_m5_alerts_v3");
       if (saved) {
@@ -126,28 +149,30 @@ export function AdminProvider({
     return initialSystemAlerts;
   });
 
-  const [metrics, setMetrics] = useState<OverviewMetrics>(initialOverviewMetrics);
+  const [metrics, setMetrics] = useState<OverviewMetrics>(() =>
+    backendMode ? emptyOverviewMetrics : initialOverviewMetrics
+  );
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_users_v3", JSON.stringify(users));
     }
   }, [users]);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_audit_v3", JSON.stringify(auditLogs));
     }
   }, [auditLogs]);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_tickets_v3", JSON.stringify(supportTickets));
     }
   }, [supportTickets]);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (!backendMode && typeof window !== "undefined") {
       localStorage.setItem("scamshield_m5_alerts_v3", JSON.stringify(systemAlerts));
     }
   }, [systemAlerts]);
@@ -307,6 +332,7 @@ export function AdminProvider({
   };
 
   const resetToDefaults = () => {
+    if (backendMode) return;
     if (typeof window !== "undefined") {
       localStorage.removeItem("scamshield_m5_users_v3");
       localStorage.removeItem("scamshield_m5_audit_v3");
@@ -324,7 +350,7 @@ export function AdminProvider({
   return (
     <AdminContext.Provider
       value={{
-        currentRole,
+        currentRole: backendMode ? initialRole : currentRole,
         setCurrentRole,
         adminName,
         adminEmail,

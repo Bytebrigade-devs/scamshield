@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ShieldCheck, LayoutGrid, LockKeyhole, KeyRound, Activity, Folder, Clock3, NotebookText, Menu, X, ChevronRight } from "lucide-react";
+import { ModuleNav } from "@/components/site/ModuleNav";
 import { useVault } from "./provider";
 import { Button } from "./ui";
 
@@ -24,10 +25,11 @@ export function VaultShell({ children }: { children: ReactNode }) {
       <button className="mobile-menu-close icon-button" aria-label="Close menu" onClick={() => setMenu(false)}><X size={21} /></button>
       <p className="nav-caption">Your safety space</p>
       <nav aria-label="Application navigation" className="primary-nav">
-        <button onClick={() => vault.notify("The shared overview will connect when the other modules are integrated.")}><LayoutGrid size={19} />Overview</button>
+        <Link href="/" onClick={() => setMenu(false)}><LayoutGrid size={19} />Overview</Link>
         <Link href="/vault" className="module-selected" onClick={() => setMenu(false)}><LockKeyhole size={19} />Password vault</Link>
         <Link href="/checker" onClick={() => setMenu(false)}><ShieldCheck size={19} />Scam checker</Link>
       </nav>
+      <ModuleNav variant="sidebar" />
       <div className="nav-divider" /><p className="nav-caption">Password vault</p>
       <nav aria-label="Vault navigation" className="section-nav">{sections.map(({ href, label, Icon }) => {
         const active = href === "/vault" ? pathname === href || pathname?.startsWith("/vault/login") || pathname === "/vault/new" : pathname?.startsWith(href);
