@@ -14,7 +14,7 @@ import { getSupabase } from "@/lib/supabase";
 function Checkout() {
   const router = useRouter();
   const params = useSearchParams();
-  const plan = params.get("plan"); const cycle = params.get("cycle");
+  const plan = params?.get("plan") ?? null; const cycle = params?.get("cycle") ?? null;
   // Backend checkout needs a signed-in session: send the visitor to login and return to this plan.
   useEffect(() => {
     if (DEMO_MODE) return;
